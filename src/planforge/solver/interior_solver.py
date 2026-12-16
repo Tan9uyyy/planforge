@@ -515,6 +515,20 @@ def solve_room_layouts_cpsat(
             model.add_exactly_one(bvars)
             active_vars.append(model.new_constant(1))
 
+    # Pre-compute combined AABB (body + clearances) for fast conflict pre-filtering
+    aabbs_per_fix: list[list[tuple[float, float, float, float]]] = []
+    for cands in cands_per_fix:
+        boxes: list[tuple[float, float, float, float]] = []
+        for cand in cands:
+            all_r = [cand.body, *cand.all_clearances()]
+            boxes.append((
+                min(r.x1 for r in all_r),
+                min(r.y1 for r in all_r),
+                max(r.x2 for r in all_r),
+                max(r.y2 for r in all_r),
+            ))
+        aabbs_per_fix.append(boxes)
+
     # Pairwise conflict constraints
     n_fix = len(included_specs)
     for i in range(n_fix):
@@ -523,9 +537,15 @@ def solve_room_layouts_cpsat(
                 continue
             ci_list = cands_per_fix[i]
             cj_list = cands_per_fix[j]
+            bi_boxes = aabbs_per_fix[i]
+            bj_boxes = aabbs_per_fix[j]
             for a_idx, pa in enumerate(ci_list):
+                ax1, ay1, ax2, ay2 = bi_boxes[a_idx]
                 ca_zones = pa.all_clearances()
                 for b_idx, pb in enumerate(cj_list):
+                    bx1, by1, bx2, by2 = bj_boxes[b_idx]
+                    if ax2 <= bx1 + 1e-5 or bx2 <= ax1 + 1e-5 or ay2 <= by1 + 1e-5 or by2 <= ay1 + 1e-5:
+                        continue
                     conflict = pa.body.overlaps(pb.body)
                     if not conflict:
                         for cb in pb.all_clearances():
@@ -572,6 +592,35 @@ def solve_room_layouts_cpsat(
                 score_c += max(0, int(round(20 - d_l * 5)))
             if score_c != 0:
                 obj_terms.append(score_c * choice_vars[i][j])
+
+    # Bounded functional adjacency bonus in CP-SAT (sink<->dishwasher/cooktop, sofa<->TV, bed<->nightstand)
+    idx_by_spec_id = {sp.id: k for k, sp in enumerate(included_specs)}
+    functional_pairs = (
+        ("evier", "lave_vaisselle"),
+        ("evier", "cuisson"),
+        ("canape", "meuble_tv"),
+        ("lit_double", "table_chevet"),
+    )
+    for id_a, id_b in functional_pairs:
+        if id_a not in idx_by_spec_id or id_b not in idx_by_spec_id:
+            continue
+        ia, ib = idx_by_spec_id[id_a], idx_by_spec_id[id_b]
+        ci, cj = cands_per_fix[ia], cands_per_fix[ib]
+        if len(ci) * len(cj) > 220:
+            continue
+        added = 0
+        for a_idx, pa in enumerate(ci):
+            for b_idx, pb in enumerate(cj):
+                if euclidean_dist(pa.body.center, pb.body.center) <= 1.8:
+                    near = model.new_bool_var(f"fn_{ia}_{ib}_{a_idx}_{b_idx}")
+                    model.add(near <= choice_vars[ia][a_idx])
+                    model.add(near <= choice_vars[ib][b_idx])
+                    obj_terms.append(12 * near)
+                    added += 1
+                    if added >= 80:
+                        break
+            if added >= 80:
+                break
 
     if obj_terms:
         model.maximize(cp_model.LinearExpr.sum(obj_terms))

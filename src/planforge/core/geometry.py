@@ -5,6 +5,8 @@ from dataclasses import dataclass
 import heapq
 import math
 
+import numpy as np
+
 Point2D = tuple[float, float]
 
 
@@ -203,8 +205,15 @@ class OccupancyGrid:
         return [(r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
 
     def mark_rect(self, rect: Rect, value: int = 1) -> None:
-        for r, c in self.rect_cells(rect):
-            self.grid[r][c] = value
+        c1 = max(0, math.floor((rect.x1 + 1e-5) / self.resolution_m))
+        c2 = min(self.cols - 1, math.floor((rect.x2 - 1e-5) / self.resolution_m))
+        r1 = max(0, math.floor((rect.y1 + 1e-5) / self.resolution_m))
+        r2 = min(self.rows - 1, math.floor((rect.y2 - 1e-5) / self.resolution_m))
+        if c2 < c1 or r2 < r1:
+            return
+        fill_row = [value] * (c2 - c1 + 1)
+        for r in range(r1, r2 + 1):
+            self.grid[r][c1 : c2 + 1] = fill_row
 
     def is_connected_bfs(
         self,
@@ -359,48 +368,59 @@ class OccupancyGrid:
         diameter_m: float = 1.50,
         blocked_values: tuple[int, ...] = (1,),
     ) -> tuple[bool, Point2D | None]:
-        """Check whether a circle of given diameter fits entirely free inside the room."""
+        """Check whether a circle of given diameter fits entirely free inside the room (NumPy vectorized)."""
         radius_m = diameter_m / 2.0
         if self.width_m + 1e-4 < diameter_m or self.height_m + 1e-4 < diameter_m:
             return (False, None)
 
-        blocked = set(blocked_values)
-        blocked_centers: list[Point2D] = []
-        for r in range(self.rows):
-            for c in range(self.cols):
-                if self.grid[r][c] in blocked:
-                    blocked_centers.append(self.cell_center(r, c))
+        res = self.resolution_m
+        half_cell = res / 2.0
+        req_sq = (radius_m + half_cell * 0.6) ** 2
 
-        half_cell = self.resolution_m / 2.0
-        min_r = math.floor((radius_m - half_cell) / self.resolution_m)
-        max_r = math.ceil((self.height_m - radius_m - half_cell) / self.resolution_m)
-        min_c = math.floor((radius_m - half_cell) / self.resolution_m)
-        max_c = math.ceil((self.width_m - radius_m - half_cell) / self.resolution_m)
+        arr = np.asarray(self.grid)
+        blocked_mask = np.isin(arr, blocked_values)
+        br, bc = np.nonzero(blocked_mask)
+        bx = (bc.astype(np.float64) + 0.5) * res
+        by = (br.astype(np.float64) + 0.5) * res
 
-        # Quick bounding check if float limits make exact center possible
-        for r in range(max(0, min_r), min(self.rows, max_r + 1)):
-            for c in range(max(0, min_c), min(self.cols, max_c + 1)):
-                cx, cy = self.cell_center(r, c)
-                if (
-                    cx < radius_m - 1e-4
-                    or cy < radius_m - 1e-4
-                    or cx > self.width_m - radius_m + 1e-4
-                    or cy > self.height_m - radius_m + 1e-4
-                ):
-                    continue
-                if self.grid[r][c] in blocked:
-                    continue
-                # Check distance to every blocked cell center (minus half diagonal margin)
-                clear = True
-                req_sq = (radius_m + half_cell * 0.6) ** 2
-                for bx, by in blocked_centers:
-                    if (cx - bx) ** 2 + (cy - by) ** 2 < req_sq:
-                        clear = False
-                        break
-                if clear:
-                    return (True, (round(cx, 3), round(cy, 3)))
+        r_lo = max(0, math.floor((radius_m - half_cell) / res))
+        r_hi = min(self.rows - 1, math.ceil((self.height_m - radius_m - half_cell) / res))
+        c_lo = max(0, math.floor((radius_m - half_cell) / res))
+        c_hi = min(self.cols - 1, math.ceil((self.width_m - radius_m - half_cell) / res))
 
-        # Also check the exact room center if room dimensions just match diameter_m
+        if r_hi >= r_lo and c_hi >= c_lo:
+            rs = np.arange(r_lo, r_hi + 1, dtype=np.intp)
+            cs = np.arange(c_lo, c_hi + 1, dtype=np.intp)
+            grid_r, grid_c = np.meshgrid(rs, cs, indexing="ij")
+            flat_r = grid_r.ravel()
+            flat_c = grid_c.ravel()
+
+            cand_x = (flat_c.astype(np.float64) + 0.5) * res
+            cand_y = (flat_r.astype(np.float64) + 0.5) * res
+            in_bounds = (
+                (cand_x >= radius_m - 1e-4)
+                & (cand_y >= radius_m - 1e-4)
+                & (cand_x <= self.width_m - radius_m + 1e-4)
+                & (cand_y <= self.height_m - radius_m + 1e-4)
+                & (~blocked_mask[flat_r, flat_c])
+            )
+            cand_x = cand_x[in_bounds]
+            cand_y = cand_y[in_bounds]
+
+            if len(cand_x) > 0:
+                if len(bx) == 0:
+                    return (True, (round(float(cand_x[0]), 3), round(float(cand_y[0]), 3)))
+                chunk = 512
+                for start in range(0, len(cand_x), chunk):
+                    sx = cand_x[start : start + chunk, None]
+                    sy = cand_y[start : start + chunk, None]
+                    dist_sq = (sx - bx[None, :]) ** 2 + (sy - by[None, :]) ** 2
+                    ok_idx = np.flatnonzero(np.all(dist_sq >= req_sq, axis=1))
+                    if len(ok_idx) > 0:
+                        k = int(ok_idx[0]) + start
+                        return (True, (round(float(cand_x[k]), 3), round(float(cand_y[k]), 3)))
+
+        # Fallback: check exact room center when dimensions match diameter_m tightly
         cx, cy = self.width_m / 2.0, self.height_m / 2.0
         if (
             cx >= radius_m - 1e-4
@@ -408,8 +428,7 @@ class OccupancyGrid:
             and self.width_m - cx >= radius_m - 1e-4
             and self.height_m - cy >= radius_m - 1e-4
         ):
-            req_sq = (radius_m + half_cell * 0.6) ** 2
-            if all((cx - bx) ** 2 + (cy - by) ** 2 >= req_sq for bx, by in blocked_centers):
+            if len(bx) == 0 or bool(np.all((cx - bx) ** 2 + (cy - by) ** 2 >= req_sq)):
                 return (True, (round(cx, 3), round(cy, 3)))
 
         return (False, None)

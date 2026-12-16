@@ -299,7 +299,7 @@ def explore_house_designs(
     mode: SolverMode = "fast",
     output_dir: str | None = None,
 ) -> dict[str, Any]:
-    """Run full combinatorial exploration across footprints, rooms, and 38 criteria, exporting HTML/SVG/DXF if output_dir is set."""
+    """Run full combinatorial exploration across footprints, rooms, and 42 criteria, exporting HTML/SVG/DXF/IFC if output_dir is set."""
     spec = project_from_dict(project_config)
     prof = get_profile(profile_name) if profile_name else None
     report = run_house_exploration(

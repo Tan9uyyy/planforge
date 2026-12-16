@@ -1,0 +1,145 @@
+{
+  "name": "Maison Showcase V3 (PLU, Solaire 35°, Couloir L, Structure & RE2020)",
+  "site": {
+    "plot_width_m": 24.0,
+    "plot_depth_m": 22.0,
+    "north_angle_deg": 35.0,
+    "street_side": "north",
+    "garden_side": "south",
+    "climate_zone": "H2",
+    "setback_street_m": 5.0,
+    "setback_north_m": 5.0,
+    "setback_south_m": 3.0,
+    "setback_west_m": 3.0,
+    "setback_east_m": 3.0,
+    "max_ces": 0.35,
+    "max_height_m": 9.0,
+    "min_green_space_ratio": 0.35
+  },
+  "profile_name": "bioclimatic_re2020",
+  "target_budget_eur": 240000,
+  "pmr_required": false,
+  "grid_step_m": 0.5,
+  "interior_step_m": 0.25,
+  "footprints": [
+    {
+      "shape": "rectangle",
+      "width_m": 12.0,
+      "height_m": 9.0
+    }
+  ],
+  "floors": [
+    {
+      "floor_index": 0,
+      "label": "RDC",
+      "footprint": {
+        "shape": "rectangle",
+        "width_m": 12.0,
+        "height_m": 9.0
+      },
+      "rooms": [
+        {
+          "id": "sejour",
+          "label": "Séjour / Salon",
+          "category": "living",
+          "min_area_m2": 28.0,
+          "max_area_m2": 42.0,
+          "target_area_m2": 34.0,
+          "min_side_m": 4.5,
+          "max_side_m": 8.0,
+          "prefer_south": true,
+          "zone": "day",
+          "color": "#fef3c7"
+        },
+        {
+          "id": "cuisine",
+          "label": "Cuisine",
+          "category": "wet",
+          "min_area_m2": 10.0,
+          "max_area_m2": 16.0,
+          "target_area_m2": 12.0,
+          "min_side_m": 3.0,
+          "max_side_m": 4.5,
+          "prefer_south": true,
+          "zone": "day",
+          "color": "#fde68a"
+        },
+        {
+          "id": "chambre_1",
+          "label": "Chambre Parentale",
+          "category": "bedroom",
+          "min_area_m2": 12.0,
+          "max_area_m2": 18.0,
+          "target_area_m2": 14.0,
+          "min_side_m": 3.0,
+          "max_side_m": 4.5,
+          "prefer_south": true,
+          "zone": "night",
+          "color": "#dbeafe"
+        },
+        {
+          "id": "chambre_2",
+          "label": "Chambre 2",
+          "category": "bedroom",
+          "min_area_m2": 10.5,
+          "max_area_m2": 16.0,
+          "target_area_m2": 12.5,
+          "min_side_m": 3.0,
+          "max_side_m": 4.5,
+          "prefer_south": false,
+          "zone": "night",
+          "color": "#e0e7ff"
+        },
+        {
+          "id": "sdb",
+          "label": "Salle de Bain",
+          "category": "wet",
+          "min_area_m2": 6.0,
+          "max_area_m2": 10.0,
+          "target_area_m2": 7.5,
+          "min_side_m": 2.0,
+          "max_side_m": 3.5,
+          "prefer_south": false,
+          "zone": "service",
+          "color": "#bae6fd"
+        },
+        {
+          "id": "buanderie",
+          "label": "Buanderie",
+          "category": "wet",
+          "min_area_m2": 5.0,
+          "max_area_m2": 9.0,
+          "target_area_m2": 6.5,
+          "min_side_m": 2.0,
+          "max_side_m": 3.5,
+          "exterior_required": false,
+          "prefer_south": false,
+          "zone": "service",
+          "color": "#cbd5e1"
+        },
+        {
+          "id": "degagement",
+          "label": "Dégagement en L",
+          "category": "circulation",
+          "min_area_m2": 7.0,
+          "max_area_m2": 18.0,
+          "target_area_m2": 11.0,
+          "min_side_m": 1.2,
+          "max_side_m": 7.0,
+          "corridor_segments": 2,
+          "prefer_south": false,
+          "zone": "circulation",
+          "color": "#f1f5f9"
+        }
+      ],
+      "adjacencies": [
+        {"room_a": "sejour", "room_b": "cuisine", "kind": "required", "weight": 2},
+        {"room_a": "cuisine", "room_b": "buanderie", "kind": "required", "weight": 1},
+        {"room_a": "sejour", "room_b": "degagement", "kind": "required", "weight": 1},
+        {"room_a": "degagement", "room_b": "chambre_1", "kind": "required", "weight": 1},
+        {"room_a": "degagement", "room_b": "chambre_2", "kind": "required", "weight": 1},
+        {"room_a": "degagement", "room_b": "sdb", "kind": "required", "weight": 1}
+      ]
+    }
+  ]
+}
