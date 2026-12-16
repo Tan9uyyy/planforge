@@ -189,6 +189,7 @@ def run_house_exploration(
             grid_step_m=project.grid_step_m,
             max_variants=max_variants_per_footprint,
             max_time_seconds=10.0,
+            north_angle_deg=project.site.north_angle_deg,
         )
         fp_label = _footprint_label(stack[0].footprint, len(stack))
 
@@ -207,6 +208,7 @@ def run_house_exploration(
                     fl_spec.adjacencies,
                     prefer_open_kitchen=prof.prefer_open_kitchen,
                     pmr_required=prof.pmr_required,
+                    north_angle_deg=project.site.north_angle_deg,
                 )
                 for rid, rm in fl_rooms.items():
                     # Avoid ID collision if same room id appears on multiple floors (e.g. escalier)

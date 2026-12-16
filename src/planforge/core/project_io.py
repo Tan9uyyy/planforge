@@ -42,6 +42,16 @@ class SiteConfig(BaseModel):
     street_side: WallSide = "north"
     garden_side: WallSide = "south"
     climate_zone: str = "H1"
+    setback_street_m: float = Field(default=5.0, ge=0.0)
+    setback_north_m: float | None = Field(default=None, ge=0.0)
+    setback_south_m: float | None = Field(default=None, ge=0.0)
+    setback_west_m: float | None = Field(default=None, ge=0.0)
+    setback_east_m: float | None = Field(default=None, ge=0.0)
+    max_ces: float = Field(default=0.40, gt=0.0, le=1.0)
+    max_height_m: float = Field(default=9.0, gt=1.0)
+    min_green_space_ratio: float = Field(default=0.30, ge=0.0, le=1.0)
+    building_offset_x_m: float | None = Field(default=None, ge=0.0)
+    building_offset_y_m: float | None = Field(default=None, ge=0.0)
 
 
 class FootprintConfig(BaseModel):
@@ -387,6 +397,16 @@ def project_to_dict(spec: HouseProjectSpec) -> dict[str, Any]:
             "street_side": spec.site.street_side,
             "garden_side": spec.site.garden_side,
             "climate_zone": spec.site.climate_zone,
+            "setback_street_m": spec.site.setback_street_m,
+            "setback_north_m": spec.site.setback_north_m,
+            "setback_south_m": spec.site.setback_south_m,
+            "setback_west_m": spec.site.setback_west_m,
+            "setback_east_m": spec.site.setback_east_m,
+            "max_ces": spec.site.max_ces,
+            "max_height_m": spec.site.max_height_m,
+            "min_green_space_ratio": spec.site.min_green_space_ratio,
+            "building_offset_x_m": spec.site.building_offset_x_m,
+            "building_offset_y_m": spec.site.building_offset_y_m,
         },
         "footprints": [_fp_dict(fp) for fp in spec.footprints],
         "floors": floors_out,

@@ -5,6 +5,7 @@ from collections import deque
 from ..catalog.room_templates import infer_room_type
 from ..core.geometry import Rect, euclidean_dist
 from ..core.models import Opening, OpeningKind, Room, UtilityPoint, WallSide
+from ..rules.plu import wall_solar_weights
 from .floorplan_cpsat import AdjacencyRule, SolvedFloorplan, SolvedRoom
 
 
@@ -175,6 +176,7 @@ def build_rooms_with_openings(
     adjacencies: list[AdjacencyRule],
     prefer_open_kitchen: bool = True,
     pmr_required: bool = False,
+    north_angle_deg: float = 0.0,
 ) -> dict[str, Room]:
     """Convert solved floorplan into detailed Room objects with intelligent openings and utilities."""
     by_id = {sr.spec.id: sr for sr in floorplan.rooms}
@@ -301,8 +303,8 @@ def build_rooms_with_openings(
                 continue
 
         if sr.spec.requires_exterior:
-            # Best facade: South > West > East > North
-            prio = {"south": 3, "west": 2, "east": 1, "north": 0}
+            # Best facade ranked by real solar azimuth (South > West/East > North)
+            prio = wall_solar_weights(north_angle_deg)
             best_wall, best_off, best_len = max(ext_segs, key=lambda s: (prio[s[0]], s[2]))
             target_glazing = sr.area_m2 / 5.5  # Slightly above RE2020 1/6 rule
             if sr.spec.category == "living":
@@ -388,6 +390,7 @@ def build_rooms_with_openings(
             room_type=rtype,
             floor_index=floorplan.floor_index,
             exterior_walls=ext_walls_by_room.get(sr.spec.id, ()),
+            north_angle_deg=north_angle_deg,
             id=sr.spec.id,
         )
     return rooms

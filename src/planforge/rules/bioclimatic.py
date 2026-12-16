@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from ..core.geometry import Rect, euclidean_dist
 from ..core.models import PlacedFixture, Room
 from ..solver.floorplan_cpsat import SolvedFloorplan
+from .plu import wall_cardinal_weights
 
 
 @dataclass
@@ -76,15 +77,33 @@ def audit_house_bioclimatic(
     re2020_ok = glazing_ratio >= (1.0 / 6.0 - 1e-3)
 
     living_rooms = [r for r in rooms_by_id.values() if r.room_type in ("living", "kitchen")]
-    south_living = sum(1 for r in living_rooms if "south" in r.exterior_walls)
+    south_living = sum(
+        max((wall_cardinal_weights("south", r.north_angle_deg)[w] for w in r.exterior_walls), default=0.0)
+        for r in living_rooms
+    )
     south_living_ratio = south_living / len(living_rooms) if living_rooms else 0.5
 
     bedrooms = [r for r in rooms_by_id.values() if r.room_type in ("bedroom", "bedroom_child", "office")]
-    east_bedrooms = sum(1 for r in bedrooms if "east" in r.exterior_walls or "south" in r.exterior_walls)
+    east_bedrooms = sum(
+        max(
+            (
+                max(
+                    wall_cardinal_weights("east", r.north_angle_deg)[w],
+                    wall_cardinal_weights("south", r.north_angle_deg)[w],
+                )
+                for w in r.exterior_walls
+            ),
+            default=0.0,
+        )
+        for r in bedrooms
+    )
     east_bedroom_ratio = east_bedrooms / len(bedrooms) if bedrooms else 0.5
 
     buffers = [r for r in rooms_by_id.values() if r.room_type in ("utility", "garage", "wc", "circulation")]
-    north_buffers = sum(1 for r in buffers if "north" in r.exterior_walls)
+    north_buffers = sum(
+        max((wall_cardinal_weights("north", r.north_angle_deg)[w] for w in r.exterior_walls), default=0.0)
+        for r in buffers
+    )
     north_buffer_ratio = north_buffers / len(buffers) if buffers else 0.5
 
     # Cross ventilation: main rooms with windows on >= 2 distinct walls

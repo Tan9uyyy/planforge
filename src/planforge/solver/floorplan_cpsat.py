@@ -8,6 +8,7 @@ from ortools.sat.python import cp_model
 
 from ..core.geometry import Rect
 from ..core.models import WallSide
+from ..rules.plu import effective_cardinal_wall, wall_solar_weights
 
 RoomCategory = Literal["living", "bedroom", "wet", "circulation", "utility"]
 AdjacencyRelation = Literal["required", "preferred", "forbidden"]
@@ -213,6 +214,7 @@ def _build_floor_cp_model(
     fixed_room_rects: dict[str, Rect] | None = None,
     floor_index: int = 0,
     wet_anchor_xy: tuple[float, float] | None = None,
+    north_angle_deg: float = 0.0,
 ) -> _FloorModelVars | None:
     """Populate CP-SAT variables and constraints for one building floor."""
     grid_w = round(building_width_m / grid_step_m)
@@ -414,20 +416,34 @@ def _build_floor_cp_model(
     south_terms: list[cp_model.LinearExprT] = []
     orient_terms: list[cp_model.LinearExprT] = []
     target_area_terms: list[cp_model.LinearExprT] = []
-    side_flag_map = {
+    side_flag_map: dict[WallSide, list[cp_model.IntVar]] = {
         "north": north_flags,
         "south": south_flags,
         "west": west_flags,
         "east": east_flags,
     }
+    solar_weights = wall_solar_weights(north_angle_deg)
     for i, spec in enumerate(room_specs):
         if spec.prefer_south:
-            south_terms.append(15 * south_flags[i])
-            south_terms.append(4 * south_widths[i])
+            for w_side, sol_w in solar_weights.items():
+                if sol_w <= 0.10:
+                    continue
+                f_score = int(round(15 * sol_w))
+                l_score = int(round(4 * sol_w))
+                flag = side_flag_map[w_side][i]
+                south_terms.append(f_score * flag)
+                len_var = w_vars[i] if w_side in ("north", "south") else h_vars[i]
+                max_len_g = grid_w if w_side in ("north", "south") else grid_h
+                exposed_len = model.new_int_var(0, max_len_g, f"{prefix}_sol_{w_side}_{i}")
+                model.add(exposed_len == len_var).only_enforce_if(flag)
+                model.add(exposed_len == 0).only_enforce_if(flag.negated())
+                south_terms.append(l_score * exposed_len)
         for ori in spec.preferred_orientations:
-            orient_terms.append(10 * side_flag_map[ori][i])
+            eff_ori = effective_cardinal_wall(ori, north_angle_deg)
+            orient_terms.append(10 * side_flag_map[eff_ori][i])
         for ori in spec.avoid_orientations:
-            orient_terms.append(-10 * side_flag_map[ori][i])
+            eff_ori = effective_cardinal_wall(ori, north_angle_deg)
+            orient_terms.append(-10 * side_flag_map[eff_ori][i])
         if spec.target_area_m2 is not None:
             t_cells = round(spec.target_area_m2 / cell_area_m2)
             diff = model.new_int_var(0, net_cells, f"{prefix}_tdiff_{i}")
@@ -510,6 +526,7 @@ def solve_floorplan_cpsat(
     fixed_room_rects: dict[str, Rect] | None = None,
     floor_index: int = 0,
     wet_anchor_xy: tuple[float, float] | None = None,
+    north_angle_deg: float = 0.0,
 ) -> list[SolvedFloorplan]:
     """Partition a rectangular or L/U/T building footprint into rooms using OR-Tools CP-SAT."""
     model = cp_model.CpModel()
@@ -525,6 +542,7 @@ def solve_floorplan_cpsat(
         fixed_room_rects=fixed_room_rects,
         floor_index=floor_index,
         wet_anchor_xy=wet_anchor_xy,
+        north_angle_deg=north_angle_deg,
     )
     if fvars is None:
         return []

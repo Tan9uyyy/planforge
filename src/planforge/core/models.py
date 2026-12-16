@@ -194,10 +194,20 @@ class ScoredLayout:
 class SiteSpec:
     plot_width_m: float = 20.0
     plot_depth_m: float = 30.0
-    north_angle_deg: float = 0.0  # 0 = North is top (y=0), South is bottom (y=height)
+    north_angle_deg: float = 0.0  # Clockwise angle of geographic North relative to top of plan (0 = top)
     street_side: WallSide = "north"
     garden_side: WallSide = "south"
     climate_zone: str = "H1"  # French RE2020 climate zone (H1/H2/H3)
+    setback_street_m: float = 5.0
+    setback_north_m: float | None = None
+    setback_south_m: float | None = None
+    setback_west_m: float | None = None
+    setback_east_m: float | None = None
+    max_ces: float = 0.40  # Maximum ground footprint ratio (Coefficient d'Emprise au Sol)
+    max_height_m: float = 9.0
+    min_green_space_ratio: float = 0.30
+    building_offset_x_m: float | None = None
+    building_offset_y_m: float | None = None
 
 
 @dataclass(frozen=True)

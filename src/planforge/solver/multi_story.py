@@ -44,6 +44,7 @@ def _solve_joint_multi_story(
     max_variants: int,
     max_time_seconds: float,
     exact_stair_match: bool,
+    north_angle_deg: float = 0.0,
 ) -> list[SolvedHouse]:
     model = cp_model.CpModel()
     floor_models: list[_FloorModelVars] = []
@@ -59,6 +60,7 @@ def _solve_joint_multi_story(
             grid_step_m=grid_step_m,
             void_rects=fspec.footprint.void_rects(grid_step_m=grid_step_m),
             floor_index=fspec.floor_index,
+            north_angle_deg=north_angle_deg,
         )
         if fvars is None:
             return []
@@ -212,6 +214,7 @@ def solve_multi_story_house(
     grid_step_m: float = 0.50,
     max_variants: int = 4,
     max_time_seconds: float = 10.0,
+    north_angle_deg: float = 0.0,
 ) -> list[SolvedHouse]:
     """Solve 1 or more stacked stories jointly with stairwell vertical alignment and wet core coupling."""
     if not floors:
@@ -230,6 +233,7 @@ def solve_multi_story_house(
             void_rects=ground_spec.footprint.void_rects(grid_step_m=grid_step_m),
             max_variants=max_variants,
             floor_index=ground_spec.floor_index,
+            north_angle_deg=north_angle_deg,
         )
         return [SolvedHouse(floors=[gp], variant_id=gp.variant_id) for gp in ground_plans]
 
@@ -239,6 +243,7 @@ def solve_multi_story_house(
         max_variants=max_variants,
         max_time_seconds=max_time_seconds,
         exact_stair_match=True,
+        north_angle_deg=north_angle_deg,
     )
     if not houses:
         houses = _solve_joint_multi_story(
@@ -247,5 +252,6 @@ def solve_multi_story_house(
             max_variants=max_variants,
             max_time_seconds=max_time_seconds,
             exact_stair_match=False,
+            north_angle_deg=north_angle_deg,
         )
     return houses

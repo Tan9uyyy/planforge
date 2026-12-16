@@ -447,11 +447,16 @@ def render_floor_svg_string(
     lines.append(
         f'<text x="{px(0) - 34}" y="{px(fp.height_m / 2.0)}" font-family="sans-serif" font-size="11" text-anchor="middle" transform="rotate(-90 {px(0) - 34} {px(fp.height_m / 2.0)})" fill="#0f172a">{fp.height_m:.1f} m</text>'
     )
-    # Compass North arrow at top-right
+    # Compass North arrow at top-right rotated by real north_angle_deg
+    north_deg = next((rm.north_angle_deg for rm in scored_house.rooms_by_id.values()), 0.0)
     nx, ny = svg_w - 28, 30
     lines.append(f'<circle cx="{nx}" cy="{ny}" r="14" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>')
-    lines.append(f'<polygon points="{nx},{ny - 11} {nx - 5},{ny + 4} {nx + 5},{ny + 4}" fill="#dc2626"/>')
-    lines.append(f'<text x="{nx}" y="{ny + 12}" font-family="sans-serif" font-size="8" font-weight="bold" text-anchor="middle" fill="#0f172a">N</text>')
+    lines.append(
+        f'<g transform="rotate({north_deg} {nx} {ny})">'
+        f'<polygon points="{nx},{ny - 11} {nx - 5},{ny + 4} {nx + 5},{ny + 4}" fill="#dc2626"/>'
+        f'<text x="{nx}" y="{ny + 12}" font-family="sans-serif" font-size="8" font-weight="bold" text-anchor="middle" fill="#0f172a">N</text>'
+        f'</g>'
+    )
     lines.append("</g>")
 
     lines.append("</svg>")
