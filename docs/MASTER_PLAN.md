@@ -143,7 +143,7 @@ Tous les critères sont normalisés sur `[0, 100]` et accompagnés d'une valeur 
 - [x] **Jalon 5** : Moteurs réglementaires & techniques (`rules/nfc15100.py`, `rules/plumbing.py`, `rules/accessibility.py`, `rules/bioclimatic.py`, `rules/ergonomics.py`), tests `rules`.
 - [x] **Jalon 6** : Estimateur de coût (`scoring/cost_estimator.py`), moteur 35+ critères (`scoring/criteria.py`, `scoring/engine.py`), Front de Pareto & sensibilité (`scoring/pareto.py`), tests `scoring`.
 - [x] **Jalon 7** : Pipeline complet multi-enveloppes/multi-variantes (`solver/pipeline.py`), SVG symboles & calques (`adapters/svg_renderer.py`), DXF maison complète (`adapters/dxf_exporter.py`), Dashboard HTML interactif (`adapters/html_report.py`), exports JSON/CSV/MD (`adapters/report_exporter.py`), tests `adapters` & `pipeline_e2e`.
-- [ ] **Jalon 8** : CLI `planforge` (`cli.py`), MCP enrichi (`mcp/server.py`), projets exemples JSON/Python (`examples/`), mise à jour `README.md`, audit complet et résumé final.
+- [x] **Jalon 8** : CLI `planforge` (`cli.py`), MCP enrichi (`mcp/server.py`), projets exemples JSON/Python (`examples/`), mise à jour `README.md`, audit complet et résumé final.
 
 ---
 

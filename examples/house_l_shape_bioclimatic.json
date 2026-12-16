@@ -1,0 +1,48 @@
+{
+  "name": "Maison Bioclimatique en L avec Patio Sud (112.5 m²)",
+  "site": {
+    "plot_width_m": 24.0,
+    "plot_depth_m": 28.0,
+    "street_side": "north",
+    "garden_side": "south",
+    "climate_zone": "H2"
+  },
+  "profile_name": "bioclimatic_re2020",
+  "target_budget_eur": 245000,
+  "grid_step_m": 0.5,
+  "interior_step_m": 0.2,
+  "floors": [
+    {
+      "floor_index": 0,
+      "label": "RDC",
+      "footprint": {
+        "shape": "l_shape",
+        "width_m": 13.5,
+        "height_m": 10.0,
+        "cutout_width_m": 4.5,
+        "cutout_height_m": 5.0,
+        "cutout_corner": "sw"
+      },
+      "rooms": [
+        {"id": "sejour", "label": "Séjour / Salon", "category": "living", "min_area_m2": 28.0, "max_area_m2": 40.0, "min_side_m": 4.5, "max_side_m": 8.0, "prefer_south": true, "zone": "day", "color": "#fef3c7"},
+        {"id": "cuisine", "label": "Cuisine", "category": "wet", "min_area_m2": 10.0, "max_area_m2": 15.0, "min_side_m": 3.0, "max_side_m": 4.5, "prefer_south": true, "zone": "day", "color": "#fde68a"},
+        {"id": "chambre_1", "label": "Chambre Parentale", "category": "bedroom", "min_area_m2": 13.0, "max_area_m2": 17.0, "min_side_m": 3.2, "max_side_m": 5.0, "prefer_south": true, "zone": "night", "color": "#dbeafe"},
+        {"id": "chambre_2", "label": "Chambre 2", "category": "bedroom", "min_area_m2": 10.5, "max_area_m2": 14.0, "min_side_m": 3.0, "max_side_m": 4.5, "zone": "night", "color": "#e0e7ff"},
+        {"id": "bureau", "label": "Bureau Télétravail", "category": "bedroom", "min_area_m2": 9.0, "max_area_m2": 13.0, "min_side_m": 2.5, "max_side_m": 4.0, "zone": "night", "color": "#ede9fe"},
+        {"id": "sdb", "label": "Salle de bain", "category": "wet", "min_area_m2": 6.0, "max_area_m2": 9.5, "min_side_m": 2.0, "max_side_m": 3.5, "zone": "service", "color": "#bae6fd"},
+        {"id": "buanderie", "label": "Buanderie", "category": "wet", "min_area_m2": 5.0, "max_area_m2": 8.0, "min_side_m": 2.0, "max_side_m": 3.5, "requires_exterior": false, "zone": "service", "color": "#cbd5e1"},
+        {"id": "degagement", "label": "Entrée / Dégagement", "category": "circulation", "min_area_m2": 6.0, "max_area_m2": 14.0, "min_side_m": 1.5, "max_side_m": 6.0, "zone": "circulation", "color": "#f1f5f9"}
+      ],
+      "adjacencies": [
+        {"room_a": "sejour", "room_b": "cuisine", "min_shared_wall_m": 2.0, "connection_kind": "archway"},
+        {"room_a": "cuisine", "room_b": "buanderie", "min_shared_wall_m": 1.0},
+        {"room_a": "sejour", "room_b": "degagement", "min_shared_wall_m": 1.0},
+        {"room_a": "degagement", "room_b": "chambre_1", "min_shared_wall_m": 1.0},
+        {"room_a": "degagement", "room_b": "chambre_2", "min_shared_wall_m": 1.0},
+        {"room_a": "degagement", "room_b": "bureau", "min_shared_wall_m": 1.0},
+        {"room_a": "degagement", "room_b": "sdb", "min_shared_wall_m": 1.0},
+        {"room_a": "chambre_1", "room_b": "buanderie", "min_shared_wall_m": 0.0, "relation": "forbidden", "connection_kind": "none"}
+      ]
+    }
+  ]
+}

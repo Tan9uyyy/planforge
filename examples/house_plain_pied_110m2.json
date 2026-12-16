@@ -1,0 +1,159 @@
+{
+  "name": "Maison Plain-Pied 3 Chambres (108 m²)",
+  "site": {
+    "plot_width_m": 22.0,
+    "plot_depth_m": 28.0,
+    "street_side": "north",
+    "garden_side": "south",
+    "climate_zone": "H1"
+  },
+  "profile_name": "balanced",
+  "target_budget_eur": 235000,
+  "pmr_required": false,
+  "grid_step_m": 0.5,
+  "interior_step_m": 0.2,
+  "footprints": [
+    {
+      "shape": "rectangle",
+      "width_m": 12.0,
+      "height_m": 9.0
+    },
+    {
+      "shape": "l_shape",
+      "width_m": 13.0,
+      "height_m": 10.0,
+      "cutout_width_m": 4.0,
+      "cutout_height_m": 5.5,
+      "cutout_corner": "se"
+    }
+  ],
+  "floors": [
+    {
+      "floor_index": 0,
+      "label": "RDC",
+      "footprint": {
+        "shape": "rectangle",
+        "width_m": 12.0,
+        "height_m": 9.0
+      },
+      "rooms": [
+        {
+          "id": "sejour",
+          "label": "Séjour / Salon",
+          "category": "living",
+          "min_area_m2": 28.0,
+          "max_area_m2": 38.0,
+          "target_area_m2": 33.0,
+          "min_side_m": 4.5,
+          "max_side_m": 7.5,
+          "prefer_south": true,
+          "zone": "day",
+          "color": "#fef3c7"
+        },
+        {
+          "id": "cuisine",
+          "label": "Cuisine",
+          "category": "wet",
+          "min_area_m2": 10.0,
+          "max_area_m2": 14.0,
+          "target_area_m2": 12.0,
+          "min_side_m": 3.0,
+          "max_side_m": 4.5,
+          "prefer_south": true,
+          "zone": "day",
+          "color": "#fde68a"
+        },
+        {
+          "id": "chambre_1",
+          "label": "Chambre Parentale",
+          "category": "bedroom",
+          "min_area_m2": 12.0,
+          "max_area_m2": 16.0,
+          "target_area_m2": 14.0,
+          "min_side_m": 3.0,
+          "max_side_m": 4.5,
+          "prefer_south": true,
+          "zone": "night",
+          "color": "#dbeafe"
+        },
+        {
+          "id": "chambre_2",
+          "label": "Chambre 2",
+          "category": "bedroom",
+          "min_area_m2": 10.0,
+          "max_area_m2": 14.0,
+          "target_area_m2": 11.5,
+          "min_side_m": 3.0,
+          "max_side_m": 4.0,
+          "zone": "night",
+          "color": "#e0e7ff"
+        },
+        {
+          "id": "chambre_3",
+          "label": "Chambre 3",
+          "category": "bedroom",
+          "min_area_m2": 10.0,
+          "max_area_m2": 14.0,
+          "target_area_m2": 11.5,
+          "min_side_m": 3.0,
+          "max_side_m": 4.0,
+          "zone": "night",
+          "color": "#e0e7ff"
+        },
+        {
+          "id": "sdb",
+          "label": "Salle d'eau / WC",
+          "category": "wet",
+          "min_area_m2": 6.0,
+          "max_area_m2": 9.0,
+          "target_area_m2": 7.0,
+          "min_side_m": 2.0,
+          "max_side_m": 3.5,
+          "zone": "service",
+          "color": "#bae6fd"
+        },
+        {
+          "id": "buanderie",
+          "label": "Buanderie / Cellier",
+          "category": "wet",
+          "min_area_m2": 5.0,
+          "max_area_m2": 8.0,
+          "target_area_m2": 6.0,
+          "min_side_m": 2.0,
+          "max_side_m": 3.5,
+          "requires_exterior": false,
+          "zone": "service",
+          "color": "#cbd5e1"
+        },
+        {
+          "id": "degagement",
+          "label": "Entrée / Dégagement",
+          "category": "circulation",
+          "min_area_m2": 6.0,
+          "max_area_m2": 14.0,
+          "target_area_m2": 10.0,
+          "min_side_m": 1.5,
+          "max_side_m": 6.0,
+          "zone": "circulation",
+          "color": "#f1f5f9"
+        }
+      ],
+      "adjacencies": [
+        {"room_a": "sejour", "room_b": "cuisine", "min_shared_wall_m": 2.0, "connection_kind": "archway"},
+        {"room_a": "cuisine", "room_b": "buanderie", "min_shared_wall_m": 1.0},
+        {"room_a": "sejour", "room_b": "degagement", "min_shared_wall_m": 1.0},
+        {"room_a": "degagement", "room_b": "chambre_1", "min_shared_wall_m": 1.0},
+        {"room_a": "degagement", "room_b": "chambre_2", "min_shared_wall_m": 1.0},
+        {"room_a": "degagement", "room_b": "chambre_3", "min_shared_wall_m": 1.0},
+        {"room_a": "degagement", "room_b": "sdb", "min_shared_wall_m": 1.0},
+        {"room_a": "chambre_1", "room_b": "buanderie", "min_shared_wall_m": 0.0, "relation": "forbidden", "connection_kind": "none"}
+      ]
+    }
+  ],
+  "fixtures_by_room": {
+    "cuisine": ["frigo", "evier", "lave_vaisselle", "cuisson", "plan_travail"],
+    "sejour": ["canape_3p", "table_basse", "meuble_tv", "table_manger_6", "buffet"],
+    "chambre_1": ["lit_160", "chevet_g", "chevet_d", "armoire_150"],
+    "sdb": ["douche_90", "vasque_simple", "wc_suspendu", "seche_serviettes"]
+  }
+}

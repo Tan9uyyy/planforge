@@ -1,0 +1,52 @@
+{
+  "name": "Maison Familiale R+1 (152 m²)",
+  "site": {
+    "plot_width_m": 18.0,
+    "plot_depth_m": 24.0,
+    "street_side": "north",
+    "garden_side": "south",
+    "climate_zone": "H1"
+  },
+  "profile_name": "family_life",
+  "target_budget_eur": 310000,
+  "grid_step_m": 0.5,
+  "interior_step_m": 0.25,
+  "floors": [
+    {
+      "floor_index": 0,
+      "label": "RDC",
+      "footprint": {"shape": "rectangle", "width_m": 9.5, "height_m": 8.0},
+      "rooms": [
+        {"id": "sejour", "label": "Séjour / Salon", "category": "living", "min_area_m2": 28.0, "max_area_m2": 38.0, "min_side_m": 4.0, "max_side_m": 7.0, "prefer_south": true, "zone": "day", "color": "#fef3c7"},
+        {"id": "cuisine", "label": "Cuisine", "category": "wet", "min_area_m2": 10.0, "max_area_m2": 16.0, "min_side_m": 2.5, "max_side_m": 5.0, "prefer_south": true, "zone": "day", "color": "#fde68a"},
+        {"id": "escalier", "label": "Entrée / Escalier", "category": "circulation", "min_area_m2": 7.5, "max_area_m2": 14.0, "min_side_m": 2.0, "max_side_m": 5.0, "zone": "circulation", "color": "#f1f5f9"},
+        {"id": "wc_rdc", "label": "WC / Cellier", "category": "wet", "min_area_m2": 3.5, "max_area_m2": 8.0, "min_side_m": 1.5, "max_side_m": 4.0, "requires_exterior": false, "zone": "service", "color": "#cbd5e1"},
+        {"id": "bureau", "label": "Bureau / Chambre Amis", "category": "bedroom", "min_area_m2": 8.0, "max_area_m2": 14.0, "min_side_m": 2.5, "max_side_m": 4.5, "zone": "night", "color": "#dbeafe"}
+      ],
+      "adjacencies": [
+        {"room_a": "sejour", "room_b": "cuisine", "min_shared_wall_m": 1.5, "connection_kind": "archway"},
+        {"room_a": "sejour", "room_b": "escalier", "min_shared_wall_m": 1.0},
+        {"room_a": "escalier", "room_b": "wc_rdc", "min_shared_wall_m": 1.0},
+        {"room_a": "escalier", "room_b": "bureau", "min_shared_wall_m": 1.0}
+      ]
+    },
+    {
+      "floor_index": 1,
+      "label": "Étage 1",
+      "footprint": {"shape": "rectangle", "width_m": 9.5, "height_m": 8.0},
+      "rooms": [
+        {"id": "escalier", "label": "Palier / Escalier", "category": "circulation", "min_area_m2": 7.5, "max_area_m2": 14.0, "min_side_m": 2.0, "max_side_m": 5.0, "requires_exterior": false, "zone": "circulation", "color": "#f1f5f9"},
+        {"id": "chambre_1", "label": "Chambre Parentale", "category": "bedroom", "min_area_m2": 14.0, "max_area_m2": 22.0, "min_side_m": 3.0, "max_side_m": 5.5, "prefer_south": true, "zone": "night", "color": "#dbeafe"},
+        {"id": "chambre_2", "label": "Chambre 2", "category": "bedroom", "min_area_m2": 12.0, "max_area_m2": 18.0, "min_side_m": 3.0, "max_side_m": 5.0, "zone": "night", "color": "#e0e7ff"},
+        {"id": "chambre_3", "label": "Chambre 3", "category": "bedroom", "min_area_m2": 12.0, "max_area_m2": 18.0, "min_side_m": 3.0, "max_side_m": 5.0, "zone": "night", "color": "#e0e7ff"},
+        {"id": "sdb", "label": "Salle de bain", "category": "wet", "min_area_m2": 7.0, "max_area_m2": 14.0, "min_side_m": 2.0, "max_side_m": 4.5, "zone": "service", "color": "#bae6fd"}
+      ],
+      "adjacencies": [
+        {"room_a": "escalier", "room_b": "chambre_1", "min_shared_wall_m": 1.0},
+        {"room_a": "escalier", "room_b": "chambre_2", "min_shared_wall_m": 1.0},
+        {"room_a": "escalier", "room_b": "chambre_3", "min_shared_wall_m": 1.0},
+        {"room_a": "escalier", "room_b": "sdb", "min_shared_wall_m": 1.0}
+      ]
+    }
+  ]
+}

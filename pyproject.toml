@@ -42,8 +42,12 @@ cad = ["ezdxf>=1.3.0"]
 solver = ["ortools>=9.10", "shapely>=2.0.0"]
 bim = ["ifcopenshell>=0.8.0"]
 mcp = ["mcp>=1.0.0"]
+cli = ["click>=8.1.0", "pydantic>=2.0.0"]
 dev = ["pytest>=8.0.0", "ruff>=0.6.0", "mypy>=1.11.0"]
-all = ["planforge[cad,solver,bim,mcp,dev]"]
+all = ["planforge[cad,solver,bim,mcp,cli,dev]"]
+
+[project.scripts]
+planforge = "planforge.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/Tan9uyyy/planforge"

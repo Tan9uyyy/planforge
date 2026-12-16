@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 from pathlib import Path
 from typing import Any
 
@@ -9,13 +10,26 @@ except ImportError:
     # Legacy MCP SDK 1.x fallback
     from mcp.server.fastmcp import FastMCP as _MCPApp  # type: ignore[assignment]
 
-from ..adapters.dxf_exporter import export_layout_dxf
-from ..adapters.svg_renderer import export_layout_svg
+from ..adapters.dxf_exporter import export_full_house_dxf, export_layout_dxf
+from ..adapters.html_report import export_interactive_html
+from ..adapters.svg_renderer import export_house_svg, export_layout_svg
+from ..catalog import (
+    FIXTURE_CATALOG,
+    PROFILE_CATALOG,
+    get_fixture,
+    get_profile,
+    get_room_fixtures,
+    list_fixtures_by_room_type,
+)
 from ..core.models import FixtureSpec, Opening, Room, UtilityPoint
-from ..rules.nfc15100 import generate_kitchen_electrical_plan
-from ..solver.floorplan_cpsat import AdjacencyRule, RoomSpec, solve_floorplan_cpsat
+from ..core.project_io import project_from_dict
+from ..rules.nfc15100 import generate_kitchen_electrical_plan, generate_room_electrical_plan
+from ..scoring.criteria import evaluate_room_layout
+from ..scoring.engine import rerank_houses
+from ..solver.floorplan_cpsat import AdjacencyRule, RoomSpec
 from ..solver.generator import generate_valid_layouts
-from ..solver.pipeline import export_full_house_svg, run_full_house_pipeline
+from ..solver.interior_solver import SolverMode, optimize_room
+from ..solver.pipeline import export_full_house_svg, run_full_house_pipeline, run_house_exploration
 from ..solver.scorer import score_kitchen_layout
 
 mcp = _MCPApp("planforge")
@@ -29,16 +43,7 @@ def generate_full_floorplan(
     adjacencies: list[dict[str, Any]],
     output_svg_path: str = "planforge_house.svg",
 ) -> dict[str, Any]:
-    """Generate and optimize a complete residential floorplan with CP-SAT, automatic doors, and kitchen interior layout.
-
-    Args:
-        building_width_m: Outer building width in meters (West-East).
-        building_height_m: Outer building depth in meters (North-South, South is bottom).
-        rooms: List of dicts with keys: id, label, category (living/bedroom/wet/circulation/utility),
-               min_area_m2, max_area_m2, min_side_m, max_side_m, requires_exterior, prefer_south.
-        adjacencies: List of dicts with keys: room_a, room_b, min_shared_wall_m.
-        output_svg_path: Destination path for the rendered full-house SVG drawing.
-    """
+    """Generate and optimize a complete residential floorplan with CP-SAT, automatic doors, and kitchen interior layout."""
     specs = [
         RoomSpec(
             id=r["id"],
@@ -175,6 +180,214 @@ def optimize_single_kitchen(
         "estimated_conduit_m": elec.estimated_cable_length_m,
         "svg_file": str(svg_path),
         "dxf_file": dxf_path_str,
+    }
+
+
+@mcp.tool()
+def list_catalog_and_profiles(room_type: str = "all") -> dict[str, Any]:
+    """List available fixtures in the catalog (60+ objects) and all 7 multi-criteria weight profiles."""
+    items = list_fixtures_by_room_type(room_type)
+    return {
+        "total_catalog_fixtures": len(FIXTURE_CATALOG),
+        "fixtures": [
+            {
+                "id": f.id,
+                "label": f.label,
+                "width_m": f.width,
+                "depth_m": f.depth,
+                "height_m": f.height,
+                "clearance_m": f.clearance,
+                "placement_mode": f.placement_mode,
+                "cost_eur": f.cost_eur,
+                "tags": list(f.tags),
+            }
+            for f in items
+        ],
+        "profiles": [
+            {
+                "id": p.id,
+                "label": p.label,
+                "description": p.description,
+                "domain_weights": p.domain_weights,
+            }
+            for p in PROFILE_CATALOG.values()
+        ],
+    }
+
+
+@mcp.tool()
+def optimize_any_room(
+    room_type: str,
+    width_m: float,
+    height_m: float,
+    openings: list[dict[str, Any]],
+    fixture_ids: list[str] | None = None,
+    utilities: list[dict[str, Any]] | None = None,
+    mode: SolverMode = "balanced",
+    step_m: float = 0.20,
+    output_prefix: str | None = None,
+) -> dict[str, Any]:
+    """Optimize furniture placement and fine spacing for any room type (bedroom, living, bathroom, kitchen, office, etc.)."""
+    ops = [Opening(**op) for op in openings]
+    utils = [UtilityPoint(**u) for u in (utilities or [])]
+    room = Room(
+        name=f"{room_type.capitalize()} ({width_m:.2f}m x {height_m:.2f}m)",
+        width=width_m,
+        height=height_m,
+        openings=ops,
+        utilities=utils,
+        room_type=room_type,
+        id=room_type,
+    )
+    fixtures = [get_fixture(fid) for fid in fixture_ids] if fixture_ids else get_room_fixtures(room_type)
+    layouts = optimize_room(room, fixtures, mode=mode, step_m=step_m, top_k=5, score_fn=evaluate_room_layout)
+    if not layouts:
+        return {"status": "infeasible", "message": "No valid collision-free layout found."}
+
+    best = layouts[0]
+    elec = generate_room_electrical_plan(room, best.placements)
+    svg_file: str | None = None
+    dxf_file: str | None = None
+    if output_prefix:
+        svg_p = Path(f"{output_prefix}.svg").resolve()
+        export_layout_svg(room, best, svg_p)
+        dxf_p = export_layout_dxf(room, best, f"{output_prefix}.dxf", electrical_plan=elec)
+        svg_file = str(svg_p)
+        dxf_file = str(dxf_p.resolve())
+
+    return {
+        "status": "ok",
+        "layouts_returned": len(layouts),
+        "best_score": best.total_score,
+        "circulation_ok": best.circulation_ok,
+        "min_passage_m": best.min_passage_m,
+        "pmr_circle_center": best.pmr_circle_center,
+        "breakdown": best.breakdown,
+        "nfc15100_compliant": elec.compliant,
+        "placements": [
+            {
+                "id": p.spec.id,
+                "label": p.spec.label,
+                "wall": p.wall,
+                "rotation_deg": p.rotation_deg,
+                "body_m": [p.body.x1, p.body.y1, p.body.x2, p.body.y2],
+            }
+            for p in best.placements
+        ],
+        "svg_file": svg_file,
+        "dxf_file": dxf_file,
+    }
+
+
+@mcp.tool()
+def explore_house_designs(
+    project_config: dict[str, Any],
+    profile_name: str | None = None,
+    max_variants_per_footprint: int = 3,
+    mode: SolverMode = "fast",
+    output_dir: str | None = None,
+) -> dict[str, Any]:
+    """Run full combinatorial exploration across footprints, rooms, and 38 criteria, exporting HTML/SVG/DXF if output_dir is set."""
+    spec = project_from_dict(project_config)
+    prof = get_profile(profile_name) if profile_name else None
+    report = run_house_exploration(
+        spec,
+        profile=prof,
+        max_variants_per_footprint=max_variants_per_footprint,
+        mode=mode,
+        room_top_k=3,
+    )
+    if not report.variants:
+        return {"status": "infeasible", "message": "No feasible house design found."}
+
+    artifacts: dict[str, str] = {}
+    if output_dir:
+        out_p = Path(output_dir).resolve()
+        out_p.mkdir(parents=True, exist_ok=True)
+        html_p = export_interactive_html(report, out_p / "dashboard.html")
+        best = report.variants[0]
+        svg_p = export_house_svg(best, out_p / "best_floor_0.svg", floor_index=0)
+        dxf_p = export_full_house_dxf(best, out_p / "best_floor_0.dxf", floor_index=0)
+        artifacts = {"dashboard_html": str(html_p), "svg": str(svg_p), "dxf": str(dxf_p)}
+
+    return {
+        "status": "ok",
+        "project_name": report.project_name,
+        "profile_used": report.profile.id,
+        "variants_count": len(report.variants),
+        "pareto_ids": report.pareto_ids,
+        "artifacts": artifacts,
+        "ranking": [
+            {
+                "variant_id": sh.variant_id,
+                "footprint": sh.footprint_label,
+                "total_score": sh.total_score,
+                "pareto_optimal": sh.pareto_optimal,
+                "cost_eur": sh.cost_breakdown.total_eur if sh.cost_breakdown else None,
+                "domain_scores": sh.domain_scores,
+            }
+            for sh in report.variants
+        ],
+    }
+
+
+@mcp.tool()
+def rerank_house_designs(
+    project_config: dict[str, Any],
+    profile_name: str = "bioclimatic_re2020",
+    domain_weight_overrides: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """Explore a project once and return rankings under the specified intention profile & custom weights."""
+    spec = project_from_dict(project_config)
+    prof = get_profile(
+        profile_name,
+        overrides={"domain_weights": domain_weight_overrides} if domain_weight_overrides else None,
+    )
+    report = run_house_exploration(spec, profile=prof, max_variants_per_footprint=3, mode="fast", room_top_k=2)
+    reranked = rerank_houses(report.variants, prof)
+    return {
+        "status": "ok",
+        "profile": prof.id,
+        "weights": prof.domain_weights,
+        "ranking": [
+            {"variant_id": sh.variant_id, "total_score": sh.total_score, "domain_scores": sh.domain_scores}
+            for sh in reranked
+        ],
+    }
+
+
+@mcp.tool()
+def audit_house_compliance(project_config: dict[str, Any]) -> dict[str, Any]:
+    """Audit the top generated design for NF C 15-100 electrical, plumbing slopes, PMR accessibility, and RE2020 bioclimatics."""
+    spec = project_from_dict(project_config)
+    report = run_house_exploration(spec, max_variants_per_footprint=1, mode="fast", room_top_k=1)
+    if not report.variants:
+        return {"status": "infeasible", "message": "No feasible house design found."}
+    sh = report.variants[0]
+    return {
+        "status": "ok",
+        "variant_id": sh.variant_id,
+        "nfc15100": {
+            "compliant": sh.electrical_schedule.compliant if sh.electrical_schedule else None,
+            "score": sh.electrical_schedule.compliance_score if sh.electrical_schedule else None,
+            "circuits": sh.electrical_schedule.total_circuits if sh.electrical_schedule else None,
+            "warnings": sh.electrical_schedule.warnings if sh.electrical_schedule else [],
+        },
+        "plumbing": {
+            "compliant": sh.plumbing_report.compliant if sh.plumbing_report else None,
+            "score": sh.plumbing_report.score if sh.plumbing_report else None,
+            "warnings": sh.plumbing_report.warnings if sh.plumbing_report else [],
+        },
+        "accessibility_pmr": {
+            "compliant": sh.accessibility_audit.compliant if sh.accessibility_audit else None,
+            "score": sh.accessibility_audit.overall_score if sh.accessibility_audit else None,
+            "issues": sh.accessibility_audit.issues if sh.accessibility_audit else [],
+        },
+        "bioclimatic_re2020": {
+            "glazing_ratio": sh.bioclimatic_audit.glazing_ratio if sh.bioclimatic_audit else None,
+            "re2020_glazing_ok": sh.bioclimatic_audit.re2020_glazing_ok if sh.bioclimatic_audit else None,
+            "score": sh.bioclimatic_audit.score if sh.bioclimatic_audit else None,
+        },
     }
 
 
