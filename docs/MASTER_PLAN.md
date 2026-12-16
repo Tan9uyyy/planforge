@@ -138,7 +138,7 @@ Tous les critères sont normalisés sur `[0, 100]` et accompagnés d'une valeur 
 
 - [x] **Jalon 1** : Plan Directeur (`docs/MASTER_PLAN.md`), géométrie avancée & grille d'occupation (`core/geometry.py`), modèles déclaratifs enrichis (`core/models.py`), I/O JSON validé (`core/project_io.py`), tests `core`.
 - [x] **Jalon 2** : Catalogue universel 60+ objets (`catalog/fixtures.py`), templates de pièces (`catalog/room_templates.py`), 7 profils d'intention (`catalog/profiles.py`), tests `catalog`.
-- [ ] **Jalon 3** : Moteur combinatoire de placement & d'espacement par pièce (`solver/interior_solver.py`, `solver/generator.py`), tests `interior_solver`.
+- [x] **Jalon 3** : Moteur combinatoire de placement & d'espacement par pièce (`solver/interior_solver.py`, `solver/generator.py`), tests `interior_solver`.
 - [ ] **Jalon 4** : Solveur macro multi-variantes, enveloppes L/U/T, ouvertures intelligentes & multi-étages (`solver/floorplan_cpsat.py`, `solver/openings.py`, `solver/multi_story.py`), tests `floorplan_solver`.
 - [ ] **Jalon 5** : Moteurs réglementaires & techniques (`rules/nfc15100.py`, `rules/plumbing.py`, `rules/accessibility.py`, `rules/bioclimatic.py`, `rules/ergonomics.py`), tests `rules`.
 - [ ] **Jalon 6** : Estimateur de coût (`scoring/cost_estimator.py`), moteur 35+ critères (`scoring/criteria.py`, `scoring/engine.py`), Front de Pareto & sensibilité (`scoring/pareto.py`), tests `scoring`.
