@@ -154,9 +154,14 @@ def export_interactive_html(
           <label><input type="checkbox" checked data-layer="layer-plumbing"/> Plomberie</label>
           <label><input type="checkbox" data-layer="layer-electrical"/> Électricité</label>
           <label><input type="checkbox" checked data-layer="layer-pmr"/> Cercles PMR 1.50m</label>
+          <label><input type="checkbox" checked data-layer="layer-structure"/> Structure / Poutres</label>
+          <label><input type="checkbox" checked data-layer="layer-labels"/> Étiquettes</label>
           <label><input type="checkbox" checked data-layer="layer-dimensions"/> Cotes</label>
         </div>
-        <div style="display:flex; gap:4px;">
+        <div style="display:flex; gap:4px; align-items:center;">
+          <button class="btn active" id="btnMode2d" onclick="setViewMode('2d')">2D</button>
+          <button class="btn" id="btnMode3d" onclick="setViewMode('3d')">3D Iso</button>
+          <button class="btn" id="btnRotate3d" style="display:none;" onclick="rotateIso()">↺ 90°</button>
           <button class="btn" onclick="setZoom(zoom + 0.15)">Zoom +</button>
           <button class="btn" onclick="setZoom(Math.max(0.5, zoom - 0.15))">Zoom -</button>
           <button class="btn" onclick="setZoom(1.0)">100%</button>
@@ -173,7 +178,8 @@ def export_interactive_html(
     <div class="card">
       <div class="tabs">
         <button class="tab-btn active" onclick="showTab('overview', this)">Radar &amp; Pareto</button>
-        <button class="tab-btn" onclick="showTab('criteria', this)">38 Critères détaillés</button>
+        <button class="tab-btn" onclick="showTab('criteria', this)">42 Critères détaillés</button>
+        <button class="tab-btn" onclick="showTab('engineering', this)">Structure, RE2020 &amp; PLU</button>
         <button class="tab-btn" onclick="showTab('cost', this)">Budget &amp; Lots</button>
         <button class="tab-btn" onclick="showTab('elec', this)">Électricité NF C 15-100</button>
         <button class="tab-btn" onclick="showTab('sensitivity', this)">Sensibilité Multi-Profils</button>
@@ -191,6 +197,7 @@ def export_interactive_html(
         </div>
       </div>
       <div id="tab-criteria" class="tab-pane" style="display:none;"></div>
+      <div id="tab-engineering" class="tab-pane" style="display:none;"></div>
       <div id="tab-cost" class="tab-pane" style="display:none;"></div>
       <div id="tab-elec" class="tab-pane" style="display:none;"></div>
       <div id="tab-sensitivity" class="tab-pane" style="display:none;"></div>
@@ -220,6 +227,8 @@ let activeWeights = {{...REPORT.profile.domain_weights}};
 let selectedVarId = REPORT.variants.length ? REPORT.variants[0].variant_id : null;
 let selectedFloor = 0;
 let zoom = 1.0;
+let viewMode = "2d";
+let isoAngleIdx = 0;
 const roomLayoutChoices = {{}};
 
 document.getElementById("projTitle").textContent = REPORT.project_name;
@@ -330,15 +339,85 @@ function renderSelected() {{
   }});
 
   const activeFl = floorSvgs.find(fl => fl.floor_index === selectedFloor) || floorSvgs[0];
-  document.getElementById("svgContainer").innerHTML = activeFl ? activeFl.svg : "<p>Aucun plan</p>";
-  applyLayerToggles();
+  if (viewMode === "3d") {{
+    document.getElementById("svgContainer").innerHTML = renderIso3D(v);
+  }} else {{
+    document.getElementById("svgContainer").innerHTML = activeFl ? activeFl.svg : "<p>Aucun plan</p>";
+    applyLayerToggles();
+  }}
   buildRoomSwitcher(v);
   renderRadar(v);
   renderPareto();
   renderCriteriaTable(v);
+  renderEngineeringPanel(v);
   renderCostTable(v);
   renderElecPanel(v);
   renderSensitivity();
+}}
+
+function setViewMode(m) {{
+  viewMode = m;
+  document.getElementById("btnMode2d").classList.toggle("active", m === "2d");
+  document.getElementById("btnMode3d").classList.toggle("active", m === "3d");
+  document.getElementById("btnRotate3d").style.display = (m === "3d") ? "inline-block" : "none";
+  renderSelected();
+}}
+
+function rotateIso() {{
+  isoAngleIdx = (isoAngleIdx + 1) % 4;
+  renderSelected();
+}}
+
+function renderIso3D(v) {{
+  if (!v.rooms || !v.rooms.length) return "<p>Aucune géométrie.</p>";
+  let maxX = 1, maxY = 1;
+  v.rooms.forEach(r => {{
+    maxX = Math.max(maxX, r.bounds_m[2]);
+    maxY = Math.max(maxY, r.bounds_m[3]);
+  }});
+  const rotPt = (x, y) => {{
+    if (isoAngleIdx === 1) return [y, maxX - x];
+    if (isoAngleIdx === 2) return [maxX - x, maxY - y];
+    if (isoAngleIdx === 3) return [maxY - y, x];
+    return [x, y];
+  }};
+  const isoX = (x, y) => 380 + (x - y) * 26;
+  const isoY = (x, y, z) => 220 + (x + y) * 14 - z * 28;
+  const boxFaces = [];
+  const addPrism = (x1, y1, x2, y2, z1, z2, fillTop, fillLeft, fillRight, stroke, label) => {{
+    const p1 = rotPt(x1, y1), p2 = rotPt(x2, y1), p3 = rotPt(x2, y2), p4 = rotPt(x1, y2);
+    const xs = [p1[0], p2[0], p3[0], p4[0]], ys = [p1[1], p2[1], p3[1], p4[1]];
+    const rx1 = Math.min(...xs), rx2 = Math.max(...xs), ry1 = Math.min(...ys), ry2 = Math.max(...ys);
+    const depth = (rx1 + rx2) * 0.5 + (ry1 + ry2) * 0.5 + z1 * 1.4;
+    const t = [[rx1, ry1], [rx2, ry1], [rx2, ry2], [rx1, ry2]];
+    const topPts = t.map(p => `${{isoX(p[0], p[1])}},${{isoY(p[0], p[1], z2)}}`).join(" ");
+    const rightPts = `${{isoX(rx2, ry1)}},${{isoY(rx2, ry1, z2)}} ${{isoX(rx2, ry2)}},${{isoY(rx2, ry2, z2)}} ${{isoX(rx2, ry2)}},${{isoY(rx2, ry2, z1)}} ${{isoX(rx2, ry1)}},${{isoY(rx2, ry1, z1)}}`;
+    const leftPts = `${{isoX(rx1, ry2)}},${{isoY(rx1, ry2, z2)}} ${{isoX(rx2, ry2)}},${{isoY(rx2, ry2, z2)}} ${{isoX(rx2, ry2)}},${{isoY(rx2, ry2, z1)}} ${{isoX(rx1, ry2)}},${{isoY(rx1, ry2, z1)}}`;
+    let svg = `<polygon points="${{leftPts}}" fill="${{fillLeft}}" stroke="${{stroke}}" stroke-width="0.9"/>`;
+    svg += `<polygon points="${{rightPts}}" fill="${{fillRight}}" stroke="${{stroke}}" stroke-width="0.9"/>`;
+    svg += `<polygon points="${{topPts}}" fill="${{fillTop}}" fill-opacity="0.92" stroke="${{stroke}}" stroke-width="1"/>`;
+    if (label) {{
+      const lx = isoX((rx1 + rx2) * 0.5, (ry1 + ry2) * 0.5), ly = isoY((rx1 + rx2) * 0.5, (ry1 + ry2) * 0.5, z2);
+      svg += `<text x="${{lx}}" y="${{ly}}" font-size="8.5" font-weight="bold" text-anchor="middle" fill="#0f172a">${{label}}</text>`;
+    }}
+    boxFaces.push({{ depth, svg }});
+  }};
+  v.rooms.forEach(r => {{
+    const zBase = r.floor_index * 2.7;
+    const [x1, y1, x2, y2] = r.bounds_m;
+    addPrism(x1, y1, x2, y2, zBase, zBase + 0.16, "#e2e8f0", "#cbd5e1", "#94a3b8", "#475569", null);
+    addPrism(x1, y1, x2, y2, zBase + 0.16, zBase + 1.05, "#f8fafc", "#e2e8f0", "#cbd5e1", "#64748b", r.label);
+    (r.fixtures || []).forEach(f => {{
+      const [fx1, fy1, fx2, fy2] = f.body_m;
+      addPrism(x1 + fx1, y1 + fy1, x1 + fx2, y1 + fy2, zBase + 0.16, zBase + 0.85, "#93c5fd", "#60a5fa", "#3b82f6", "#1d4ed8", null);
+    }});
+  }});
+  boxFaces.sort((a, b) => a.depth - b.depth);
+  const dirs = ["Vue Sud-Est (0°)", "Vue Sud-Ouest (90°)", "Vue Nord-Ouest (180°)", "Vue Nord-Est (270°)"];
+  return `<svg width="780" height="540" viewBox="0 0 780 540" style="background:#f8fafc;border-radius:8px;">
+    <text x="16" y="22" font-size="12" font-weight="bold" fill="#0f172a">Maquette 3D Axonométrique — ${{v.variant_id}} (${{dirs[isoAngleIdx]}})</text>
+    ${{boxFaces.map(f => f.svg).join("")}}
+  </svg>`;
 }}
 
 function buildRoomSwitcher(v) {{
@@ -492,6 +571,47 @@ function renderSensitivity() {{
     return `<tr><td><strong>${{pid}}</strong></td><td>${{top3}}</td></tr>`;
   }}).join("");
   document.getElementById("tab-sensitivity").innerHTML = `<table><thead><tr><th>Profil d'intention</th><th>Top 3 variantes</th></tr></thead><tbody>${{rows}}</tbody></table>`;
+}}
+
+function renderEngineeringPanel(v) {{
+  const th = v.thermal, st = v.structure, pl = v.plu;
+  let html = "";
+  if (th) {{
+    const w = 520, h = 155, padL = 36, padB = 24;
+    const maxV = Math.max(10, ...th.monthly.map(m => Math.max(m.loss, m.solar)));
+    const bw = (w - padL - 12) / 12;
+    let chart = `<svg width="${{w}}" height="${{h}}" viewBox="0 0 ${{w}} ${{h}}" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;">`;
+    th.monthly.forEach((m, i) => {{
+      const x = padL + i * bw;
+      const hL = (m.loss / maxV) * (h - padB - 18);
+      const hS = (m.solar / maxV) * (h - padB - 18);
+      chart += `<rect x="${{x + 3}}" y="${{h - padB - hL}}" width="${{bw * 0.36}}" height="${{hL}}" fill="#94a3b8"><title>Déperditions ${{m.month}}: ${{m.loss}} kWh</title></rect>`;
+      chart += `<rect x="${{x + 3 + bw * 0.40}}" y="${{h - padB - hS}}" width="${{bw * 0.36}}" height="${{hS}}" fill="#f59e0b"><title>Apports solaires ${{m.month}}: ${{m.solar}} kWh</title></rect>`;
+      chart += `<text x="${{x + bw * 0.42}}" y="${{h - 7}}" font-size="9" text-anchor="middle" fill="#475569">${{m.month}}</text>`;
+    }});
+    chart += `</svg>`;
+    html += `<div class="card"><h3>Thermique RE2020 (Zone ${{th.climate_zone}})</h3>
+      <p><strong>Ubat</strong> : ${{th.ubat}} W/m²K &nbsp;|&nbsp; <strong>Chauffage</strong> : ${{th.heating_kwh_m2}} kWh/m²·an (${{th.bill_eur}} €/an PAC) &nbsp;|&nbsp;
+      <strong>Bbio</strong> : ${{th.bbio_pts}} / ${{th.bbio_max_pts}} pts &nbsp;|&nbsp; <strong>Confort été DH</strong> : ${{th.dh}} °C·h</p>
+      <p style="font-size:11px;color:#475569;">Vitrages (N/E/S/O) : ${{th.glazing_by_cardinal.north}} / ${{th.glazing_by_cardinal.east}} / ${{th.glazing_by_cardinal.south}} / ${{th.glazing_by_cardinal.west}} m² &nbsp;|&nbsp; Gris = Déperditions, Or = Apports solaires</p>
+      ${{chart}}</div>`;
+  }}
+  if (st) {{
+    const rows = (st.beams || []).map(b => `<tr><td>R+${{b.floor_index}}</td><td>${{b.zone_label}}</td><td>${{b.profile}}</td><td>${{b.span_m}} m</td><td>${{b.moment_knm}} kNm</td><td>${{b.cost_eur}} €</td></tr>`).join("");
+    html += `<div class="card"><h3>Structure &amp; Descente de charges</h3>
+      <p><strong>Portée max</strong> : ${{st.max_clear_span_m}} m &nbsp;|&nbsp; <strong>Alignement refends R+1/RDC</strong> : ${{st.vertical_wall_alignment_pct}}% &nbsp;|&nbsp;
+      <strong>Surcoût poutres/IPN</strong> : ${{st.surcharge_eur}} €</p>
+      ${{rows ? `<table><thead><tr><th>Niveau</th><th>Zone</th><th>Profilé</th><th>Portée</th><th>Moment ELU</th><th>Surcoût</th></tr></thead><tbody>${{rows}}</tbody></table>` : `<p style="color:#166534;">Aucune poutre spéciale requise (portées &lt;= 5.0 m et reprise de charges alignée).</p>`}}
+      </div>`;
+  }}
+  if (pl) {{
+    html += `<div class="card"><h3>PLU &amp; Implantation Parcelle</h3>
+      <p><strong>Statut</strong> : ${{pl.compliant ? "Conforme" : "Alerte(s)"}} &nbsp;|&nbsp; <strong>CES</strong> : ${{(pl.ces_ratio * 100).toFixed(1)}}% (max ${{(pl.max_ces * 100).toFixed(0)}}%) &nbsp;|&nbsp;
+      <strong>Pleine terre</strong> : ${{(pl.green_space_ratio * 100).toFixed(1)}}% &nbsp;|&nbsp; <strong>Azimut Nord</strong> : ${{pl.north_angle_deg}}°</p>
+      ${{(pl.issues || []).length ? `<ul style="color:#b91c1c;">${{pl.issues.map(i => `<li>${{i}}</li>`).join("")}}</ul>` : ""}}
+      </div>`;
+  }}
+  document.getElementById("tab-engineering").innerHTML = html || "<p>Non disponible.</p>";
 }}
 
 buildPresetsAndSliders();

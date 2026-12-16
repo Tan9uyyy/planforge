@@ -4,12 +4,15 @@ from dataclasses import dataclass, field
 
 from ..catalog.profiles import DOMAIN_KEYS, WeightProfile, get_profile
 from ..core.geometry import euclidean_dist
-from ..core.models import CriterionScore, PlacedFixture, Room, ScoredLayout
+from ..core.models import CriterionScore, PlacedFixture, Room, ScoredLayout, SiteSpec
 from ..rules.accessibility import HouseAccessibilityAudit, audit_house_accessibility
 from ..rules.bioclimatic import BioclimaticAudit, audit_house_bioclimatic
 from ..rules.ergonomics import audit_room_ergonomics
 from ..rules.nfc15100 import HouseElectricalSchedule, compile_house_electrical_panel, generate_room_electrical_plan
+from ..rules.plu import PLUAudit, audit_site_plu
 from ..rules.plumbing import HousePlumbingReport, compile_house_plumbing_plan, generate_room_plumbing_plan
+from ..rules.structure import StructuralAudit, audit_house_structure
+from ..rules.thermal_re2020 import ThermalRE2020Audit, audit_house_thermal_re2020
 from ..solver.multi_story import SolvedHouse
 from ..solver.openings import shared_wall_segment
 from .cost_estimator import CostBreakdown, estimate_house_cost
@@ -27,6 +30,9 @@ class ScoredHouse:
     plumbing_report: HousePlumbingReport | None = None
     accessibility_audit: HouseAccessibilityAudit | None = None
     bioclimatic_audit: BioclimaticAudit | None = None
+    plu_audit: PLUAudit | None = None
+    structural_audit: StructuralAudit | None = None
+    thermal_audit: ThermalRE2020Audit | None = None
     cost_breakdown: CostBreakdown | None = None
     criteria: list[CriterionScore] = field(default_factory=list)
     domain_scores: dict[str, float] = field(default_factory=dict)
@@ -83,8 +89,9 @@ def evaluate_house(
     room_layouts: dict[str, list[ScoredLayout]],
     profile: WeightProfile | None = None,
     selected_layout_idx: dict[str, int] | None = None,
+    site: SiteSpec | None = None,
 ) -> ScoredHouse:
-    """Evaluate a complete house across 38 criteria spanning 9 domains."""
+    """Evaluate a complete house across 42 criteria spanning 9 domains."""
     prof = profile or get_profile("balanced")
     sel_idx = dict(selected_layout_idx or {rid: 0 for rid in rooms_by_id})
     placements_by_room: dict[str, list[PlacedFixture]] = {}
@@ -120,14 +127,30 @@ def evaluate_house(
     elec_schedule = compile_house_electrical_panel(elec_plans)
     wet_span = sum(fp.wet_cluster_span_m for fp in house.floors)
     plumb_report = compile_house_plumbing_plan(plumb_plans, wet_cluster_span_m=wet_span, wet_vertical_alignment_m=house.wet_vertical_alignment_m)
+    eff_site = site or SiteSpec()
     pmr_audit = audit_house_accessibility([(rooms_by_id[rid], placements_by_room[rid]) for rid in rooms_by_id], pmr_required=prof.pmr_required)
     bio_audit = audit_house_bioclimatic(house.floors, rooms_by_id, placements_by_room)
-    cost = estimate_house_cost(house.floors, rooms_by_id, placements_by_room, elec_schedule, plumb_report)
+    plu_audit = audit_site_plu(eff_site, house.floors) if house.floors else None
+    struct_audit = audit_house_structure(house, rooms_by_id=rooms_by_id)
+    thermal_audit = audit_house_thermal_re2020(
+        house.floors,
+        rooms_by_id,
+        climate_zone=eff_site.climate_zone,
+        north_angle_deg=eff_site.north_angle_deg,
+    )
+    cost = estimate_house_cost(
+        house.floors,
+        rooms_by_id,
+        placements_by_room,
+        elec_schedule,
+        plumb_report,
+        structural_surcharge_eur=struct_audit.structural_surcharge_eur,
+    )
 
     # Helper lookups
     all_sr_list = [sr for fp in house.floors for sr in fp.rooms]
 
-    # --- BUILD 38 CRITERIA ACROSS 9 DOMAINS ---
+    # --- BUILD 42 CRITERIA ACROSS 9 DOMAINS ---
     criteria: list[CriterionScore] = []
 
     # Domain 1: ERGONOMICS (5)
@@ -213,17 +236,19 @@ def evaluate_house(
         CriterionScore("circ_connectivity", "circulation", "Accessibilité BFS complète", c_conn, 0.15, f"{circ_ok_count}/{max(1, len(active_scored))}", "pièces", "Accès continu vérifié vers chaque objet."),
     ])
 
-    # Domain 3: BIOCLIMATIC (7)
+    # Domain 3: BIOCLIMATIC (9)
     daylight_scores = [c.score for sl in active_scored.values() for c in sl.criteria if c.criterion_id == "room_light"]
     c_day_work = sum(daylight_scores) / len(daylight_scores) if daylight_scores else 75.0
     criteria.extend([
-        CriterionScore("bio_south_living", "bioclimatic", "Exposition Sud pièces de vie", bio_audit.details["s_south"], 0.22, round(bio_audit.south_living_ratio * 100, 0), "%", "Séjour et cuisine orientés au Sud."),
-        CriterionScore("bio_east_bedrooms", "bioclimatic", "Exposition Est/Sud chambres", bio_audit.details["s_east"], 0.12, round(bio_audit.east_bedroom_ratio * 100, 0), "%", "Lumière matinale agréable sur les chambres."),
-        CriterionScore("bio_north_buffers", "bioclimatic", "Zones tampons au Nord", bio_audit.details["s_north"], 0.10, round(bio_audit.north_buffer_ratio * 100, 0), "%", "Buanderie, garage, WC placés en tampon Nord."),
-        CriterionScore("bio_glazing_ratio", "bioclimatic", "Ratio vitrage RE2020 (>= 1/6)", bio_audit.details["s_glazing"], 0.22, round(bio_audit.glazing_ratio * 100, 1), "%", "Surface vitrée totale / surface habitable."),
-        CriterionScore("bio_compactness", "bioclimatic", "Compacité thermique (S/V)", bio_audit.details["s_compact"], 0.14, bio_audit.envelope_compactness_sv, "m⁻¹", "Ratio surface déperditive sur volume chauffé."),
-        CriterionScore("bio_cross_ventilation", "bioclimatic", "Ventilation traversante", bio_audit.details["s_vent"], 0.10, round(bio_audit.cross_ventilation_ratio * 100, 0), "%", "Pièces principales avec double orientation."),
-        CriterionScore("bio_daylight_work", "bioclimatic", "Lumière sur zones de travail", _clamp(c_day_work), 0.10, round(c_day_work, 1), "/100", "Éclairement naturel sur plans de travail & bureaux."),
+        CriterionScore("bio_south_living", "bioclimatic", "Exposition Sud pièces de vie", bio_audit.details["s_south"], 0.18, round(bio_audit.south_living_ratio * 100, 0), "%", "Séjour et cuisine orientés au Sud."),
+        CriterionScore("bio_east_bedrooms", "bioclimatic", "Exposition Est/Sud chambres", bio_audit.details["s_east"], 0.10, round(bio_audit.east_bedroom_ratio * 100, 0), "%", "Lumière matinale agréable sur les chambres."),
+        CriterionScore("bio_north_buffers", "bioclimatic", "Zones tampons au Nord", bio_audit.details["s_north"], 0.08, round(bio_audit.north_buffer_ratio * 100, 0), "%", "Buanderie, garage, WC placés en tampon Nord."),
+        CriterionScore("bio_glazing_ratio", "bioclimatic", "Ratio vitrage RE2020 (>= 1/6)", bio_audit.details["s_glazing"], 0.18, round(bio_audit.glazing_ratio * 100, 1), "%", "Surface vitrée totale / surface habitable."),
+        CriterionScore("bio_compactness", "bioclimatic", "Compacité thermique (S/V)", bio_audit.details["s_compact"], 0.10, bio_audit.envelope_compactness_sv, "m⁻¹", "Ratio surface déperditive sur volume chauffé."),
+        CriterionScore("bio_cross_ventilation", "bioclimatic", "Ventilation traversante", bio_audit.details["s_vent"], 0.08, round(bio_audit.cross_ventilation_ratio * 100, 0), "%", "Pièces principales avec double orientation."),
+        CriterionScore("bio_daylight_work", "bioclimatic", "Lumière sur zones de travail", _clamp(c_day_work), 0.08, round(c_day_work, 1), "/100", "Éclairement naturel sur plans de travail & bureaux."),
+        CriterionScore("bio_ubat_re2020", "bioclimatic", "Performance Ubat RE2020", thermal_audit.ubat_score, 0.10, thermal_audit.ubat_w_m2k, "W/m²K", f"Déperditions enveloppe ({thermal_audit.heating_kwh_m2:.0f} kWh/m²·an en zone {thermal_audit.climate_zone})."),
+        CriterionScore("bio_summer_comfort_dh", "bioclimatic", "Confort d'été (DH RE2020)", thermal_audit.summer_comfort_score, 0.10, int(thermal_audit.summer_discomfort_dh), "°C·h", f"Degrés-heures d'inconfort estival (seuil <= 1250 °C·h en zone {thermal_audit.climate_zone})."),
     ])
 
     # Domain 4: TECHNICAL (4)
@@ -276,29 +301,33 @@ def evaluate_house(
         CriterionScore("acou_suite_isolation", "acoustics", "Calme suite / bureau", _clamp(c_suite), 0.15, round(c_suite, 1), "/100", "Indépendance acoustique de la chambre principale."),
     ])
 
-    # Domain 6: COMPLIANCE & SAFETY (4)
+    # Domain 6: COMPLIANCE & SAFETY (5)
     small_beds = sum(1 for sr in all_sr_list if sr.spec.category == "bedroom" and (sr.area_m2 < 9.0 or min(sr.rect.width, sr.rect.height) < 2.4))
     c_min_areas = _clamp(100.0 - small_beds * 25.0)
     c_safety = 95.0 if elec_schedule.compliant and plumb_report.compliant else 72.0
+    plu_score = plu_audit.score if plu_audit else 95.0
+    plu_raw = "Conforme" if (plu_audit is None or plu_audit.compliant) else f"{len(plu_audit.warnings)} alerte(s)"
     criteria.extend([
-        CriterionScore("comp_nfc15100", "compliance", "Conformité NF C 15-100", elec_schedule.compliance_score, 0.35, "Conforme" if elec_schedule.compliant else f"{len(elec_schedule.warnings)} alerte(s)", "", "Quotas prises, différentiels 30mA et volumes SDB."),
-        CriterionScore("comp_pmr", "compliance", "Accessibilité PMR", pmr_audit.overall_score, 0.30, "Conforme" if pmr_audit.compliant else f"{len(pmr_audit.issues)} point(s)", "", "Cercles Ø 1.50m, passages >= 0.90m et transferts."),
-        CriterionScore("comp_min_areas", "compliance", "Surfaces minimales CCH", c_min_areas, 0.20, small_beds, "anomalies", "Chambres >= 9 m² et largeur >= 2.40 m."),
+        CriterionScore("comp_nfc15100", "compliance", "Conformité NF C 15-100", elec_schedule.compliance_score, 0.30, "Conforme" if elec_schedule.compliant else f"{len(elec_schedule.warnings)} alerte(s)", "", "Quotas prises, différentiels 30mA et volumes SDB."),
+        CriterionScore("comp_pmr", "compliance", "Accessibilité PMR", pmr_audit.overall_score, 0.25, "Conforme" if pmr_audit.compliant else f"{len(pmr_audit.issues)} point(s)", "", "Cercles Ø 1.50m, passages >= 0.90m et transferts."),
+        CriterionScore("comp_min_areas", "compliance", "Surfaces minimales CCH", c_min_areas, 0.15, small_beds, "anomalies", "Chambres >= 9 m² et largeur >= 2.40 m."),
         CriterionScore("comp_safety", "compliance", "Sécurité incendie & technique", c_safety, 0.15, round(c_safety, 1), "/100", "Pentes gravitaires, séparation feu et circuits dédiés."),
+        CriterionScore("comp_plu", "compliance", "Conformité PLU & Retraits", plu_score, 0.15, plu_raw, "", "Emprise CES, retraits limites séparatives et hauteur PLU."),
     ])
 
-    # Domain 7: STRUCTURE & COST (3)
+    # Domain 7: STRUCTURE & COST (4)
     budget = prof.target_budget_eur or (total_area * 2150.0)
     budget_ratio = cost.total_eur / max(1.0, budget)
     c_budget = _clamp(100.0 - max(0.0, budget_ratio - 0.85) * 140.0)
     c_cost_m2 = _clamp(125.0 - (cost.cost_per_m2_eur - 1500.0) / 16.0)
-    max_span = max((min(sr.rect.width, sr.rect.height) for sr in all_sr_list), default=4.0)
+    max_span = struct_audit.max_clear_span_m
     void_count = sum(len(fp.footprint_voids) for fp in house.floors)
     c_struct = _clamp(98.0 - max(0.0, max_span - 5.0) * 12.0 - void_count * 8.0)
     criteria.extend([
-        CriterionScore("cost_budget_fit", "cost", "Adéquation budget cible", c_budget, 0.45, int(cost.total_eur), "€", f"Budget estimé vs cible ({int(budget)} €)."),
-        CriterionScore("cost_per_m2", "cost", "Coût au m² habitable", c_cost_m2, 0.35, int(cost.cost_per_m2_eur), "€/m²", "Ratio coût global de construction / m²."),
-        CriterionScore("cost_structural_simplicity", "cost", "Simplicité structurelle", c_struct, 0.20, round(max_span, 1), "m portée", "Portées de plancher et géométrie de façade."),
+        CriterionScore("cost_budget_fit", "cost", "Adéquation budget cible", c_budget, 0.40, int(cost.total_eur), "€", f"Budget estimé vs cible ({int(budget)} €)."),
+        CriterionScore("cost_per_m2", "cost", "Coût au m² habitable", c_cost_m2, 0.30, int(cost.cost_per_m2_eur), "€/m²", "Ratio coût global de construction / m²."),
+        CriterionScore("cost_structural_simplicity", "cost", "Simplicité structurelle", c_struct, 0.15, round(max_span, 1), "m portée", "Portées de plancher et géométrie de façade."),
+        CriterionScore("cost_structural_loadpath", "cost", "Descente de charges & IPN", struct_audit.load_path_score, 0.15, int(round(struct_audit.vertical_wall_alignment_ratio * 100.0)), "% aplomb", f"Alignement R+1/RDC et {len(struct_audit.beams)} poutre(s) dimensionnée(s)."),
     ])
 
     # Domain 8: ADAPTABILITY (3)
@@ -346,6 +375,9 @@ def evaluate_house(
         plumbing_report=plumb_report,
         accessibility_audit=pmr_audit,
         bioclimatic_audit=bio_audit,
+        plu_audit=plu_audit,
+        structural_audit=struct_audit,
+        thermal_audit=thermal_audit,
         cost_breakdown=cost,
         criteria=criteria,
         domain_scores=domain_scores,

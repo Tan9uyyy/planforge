@@ -260,6 +260,7 @@ def run_house_exploration(
                 rooms_by_id=rooms_by_id,
                 room_layouts=room_layouts,
                 profile=prof,
+                site=project.site,
             )
             scored_variants.append(scored_house)
 

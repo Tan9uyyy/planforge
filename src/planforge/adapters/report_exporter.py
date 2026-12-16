@@ -59,6 +59,76 @@ def report_to_dict(report: ExplorationReport) -> dict[str, Any]:
                 "pmr_compliant": sh.accessibility_audit.compliant if sh.accessibility_audit else None,
                 "re2020_glazing_ok": sh.bioclimatic_audit.re2020_glazing_ok if sh.bioclimatic_audit else None,
                 "glazing_ratio": sh.bioclimatic_audit.glazing_ratio if sh.bioclimatic_audit else None,
+                "plu": (
+                    {
+                        "compliant": sh.plu_audit.compliant,
+                        "ces_ratio": sh.plu_audit.ces_actual,
+                        "max_ces": sh.plu_audit.ces_max,
+                        "north_angle_deg": (
+                            next(iter(sh.rooms_by_id.values())).north_angle_deg
+                            if sh.rooms_by_id
+                            else 0.0
+                        ),
+                        "green_space_ratio": sh.plu_audit.green_space_ratio,
+                        "issues": sh.plu_audit.warnings,
+                        "score": sh.plu_audit.score,
+                    }
+                    if sh.plu_audit
+                    else None
+                ),
+                "structure": (
+                    {
+                        "max_clear_span_m": sh.structural_audit.max_clear_span_m,
+                        "vertical_wall_alignment_pct": round(sh.structural_audit.vertical_wall_alignment_ratio * 100.0, 1),
+                        "transfer_beam_count": sh.structural_audit.transfer_beam_count,
+                        "surcharge_eur": sh.structural_audit.structural_surcharge_eur,
+                        "score": sh.structural_audit.load_path_score,
+                        "warnings": sh.structural_audit.warnings,
+                        "beams": [
+                            {
+                                "floor_index": b.floor_index,
+                                "zone_label": b.zone_label,
+                                "kind": b.kind,
+                                "span_m": b.span_m,
+                                "profile": b.profile,
+                                "moment_knm": b.bending_moment_knm,
+                                "cost_eur": b.estimated_cost_eur,
+                                "note": b.note,
+                            }
+                            for b in sh.structural_audit.beams
+                        ],
+                    }
+                    if sh.structural_audit
+                    else None
+                ),
+                "thermal": (
+                    {
+                        "climate_zone": sh.thermal_audit.climate_zone,
+                        "ubat": sh.thermal_audit.ubat_w_m2k,
+                        "heating_kwh": sh.thermal_audit.annual_heating_kwh,
+                        "heating_kwh_m2": sh.thermal_audit.heating_kwh_m2,
+                        "solar_gain_kwh": sh.thermal_audit.annual_solar_gain_kwh,
+                        "cep_ep": sh.thermal_audit.cep_heating_ep_kwh_m2,
+                        "bbio_pts": sh.thermal_audit.bbio_pts,
+                        "bbio_max_pts": sh.thermal_audit.bbio_max_pts,
+                        "bbio_ok": sh.thermal_audit.bbio_compliant,
+                        "dh": sh.thermal_audit.summer_discomfort_dh,
+                        "dh_ok": sh.thermal_audit.dh_compliant,
+                        "bill_eur": sh.thermal_audit.annual_heating_bill_eur,
+                        "glazing_by_cardinal": sh.thermal_audit.glazing_by_cardinal_m2,
+                        "monthly": [
+                            {
+                                "month": pt.month,
+                                "loss": pt.heat_loss_kwh,
+                                "solar": pt.solar_gain_kwh,
+                                "need": pt.heating_need_kwh,
+                            }
+                            for pt in sh.thermal_audit.monthly
+                        ],
+                    }
+                    if sh.thermal_audit
+                    else None
+                ),
                 "criteria": [
                     {
                         "id": c.criterion_id,
@@ -120,6 +190,8 @@ def export_comparison_csv(report: ExplorationReport, output_path: str | Path) ->
         "nfc15100_compliant",
         "pmr_compliant",
         "re2020_glazing_ok",
+        "ubat_w_m2k",
+        "max_clear_span_m",
     ]
     with out.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
@@ -136,6 +208,8 @@ def export_comparison_csv(report: ExplorationReport, output_path: str | Path) ->
                 "nfc15100_compliant": sh.electrical_schedule.compliant if sh.electrical_schedule else "",
                 "pmr_compliant": sh.accessibility_audit.compliant if sh.accessibility_audit else "",
                 "re2020_glazing_ok": sh.bioclimatic_audit.re2020_glazing_ok if sh.bioclimatic_audit else "",
+                "ubat_w_m2k": sh.thermal_audit.ubat_w_m2k if sh.thermal_audit else "",
+                "max_clear_span_m": sh.structural_audit.max_clear_span_m if sh.structural_audit else "",
             }
             for dom, val in sh.domain_scores.items():
                 row[dom] = val

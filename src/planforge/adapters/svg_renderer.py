@@ -304,15 +304,6 @@ def render_floor_svg_string(
             f'<rect x="{px(b.x1)}" y="{px(b.y1)}" width="{b.width * scale}" height="{b.height * scale}" '
             f'fill="{sr.spec.color}" stroke="#1e293b" stroke-width="2.2" class="room-box" data-room-id="{sr.spec.id}"/>'
         )
-        cx, cy = b.center
-        lines.append(
-            f'<text x="{px(cx)}" y="{px(cy) - 8}" font-family="sans-serif" font-size="11" font-weight="bold" '
-            f'text-anchor="middle" fill="#0f172a">{sr.spec.label}</text>'
-        )
-        lines.append(
-            f'<text x="{px(cx)}" y="{px(cy) + 8}" font-family="sans-serif" font-size="9.5" '
-            f'text-anchor="middle" fill="#334155">{sr.area_m2:.1f} m² ({b.width:.1f}×{b.height:.1f})</text>'
-        )
 
     # Erase interior boundary line between connected composite corridor segments
     comp_groups = getattr(fp, "composite_groups", {}) or {}
@@ -462,6 +453,48 @@ def render_floor_svg_string(
         ox, oy = sr.rect.x1, sr.rect.y1
         for op in rm.openings:
             lines.extend(_draw_opening_svg(op, ox, oy, rm.width, rm.height, px, scale))
+    lines.append("</g>")
+
+    # Layer 7b: Structural beams & transfer lintels
+    lines.append('<g class="layer-structure">')
+    if scored_house.structural_audit:
+        for bm in scored_house.structural_audit.beams:
+            if bm.floor_index != fp.floor_index:
+                continue
+            bx1, by1, bx2, by2 = px(bm.x1), px(bm.y1), px(bm.x2), px(bm.y2)
+            lines.append(
+                f'<line x1="{bx1}" y1="{by1}" x2="{bx2}" y2="{by2}" '
+                f'stroke="#dc2626" stroke-width="3.2" stroke-dasharray="8,4" opacity="0.85"/>'
+            )
+            mx, my = (bx1 + bx2) / 2.0, (by1 + by2) / 2.0
+            lines.append(
+                f'<rect x="{mx - 34}" y="{my - 9}" width="68" height="16" rx="3" fill="#fef2f2" stroke="#dc2626" stroke-width="1"/>'
+            )
+            lines.append(
+                f'<text x="{mx}" y="{my + 3}" font-family="sans-serif" font-size="8.5" font-weight="bold" '
+                f'text-anchor="middle" fill="#991b1b">{bm.profile}</text>'
+            )
+    lines.append("</g>")
+
+    # Layer 7c: Non-occluded room labels above fixtures
+    lines.append('<g class="layer-labels" pointer-events="none">')
+    for sr in fp.rooms:
+        b = sr.rect
+        cx, cy = b.center
+        px_c, py_c = px(cx), px(cy)
+        label_w = max(72, min(145, int(len(sr.spec.label) * 6.8 + 18)))
+        lines.append(
+            f'<rect x="{px_c - label_w / 2}" y="{py_c - 18}" width="{label_w}" height="28" '
+            f'rx="5" fill="#ffffff" fill-opacity="0.82" stroke="#cbd5e1" stroke-width="0.8"/>'
+        )
+        lines.append(
+            f'<text x="{px_c}" y="{py_c - 5}" font-family="sans-serif" font-size="10.5" font-weight="bold" '
+            f'text-anchor="middle" fill="#0f172a">{sr.spec.label}</text>'
+        )
+        lines.append(
+            f'<text x="{px_c}" y="{py_c + 7}" font-family="sans-serif" font-size="9" '
+            f'text-anchor="middle" fill="#334155">{sr.area_m2:.1f} m² ({b.width:.1f}×{b.height:.1f})</text>'
+        )
     lines.append("</g>")
 
     # Layer 8: Outer perimeter & dimensions + North arrow

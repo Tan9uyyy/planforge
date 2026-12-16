@@ -69,6 +69,7 @@ def estimate_house_cost(
     plumbing_report: HousePlumbingReport | None = None,
     params: CostParameters | None = None,
     ceiling_height_m: float = 2.50,
+    structural_surcharge_eur: float = 0.0,
 ) -> CostBreakdown:
     """Parametric construction cost estimation broken down by trade lot."""
     cfg = params or CostParameters()
@@ -119,7 +120,7 @@ def estimate_house_cost(
         / 2.0
     )
 
-    struct_cost = (total_area * cfg.structure_per_m2_eur * 0.72 + ground_area * cfg.structure_per_m2_eur * 0.28) * shape_factor
+    struct_cost = (total_area * cfg.structure_per_m2_eur * 0.72 + ground_area * cfg.structure_per_m2_eur * 0.28) * shape_factor + structural_surcharge_eur
     roof_cost = roof_area * cfg.roof_per_m2_eur * shape_factor
     facade_cost = max(0.0, facade_area - glazing_area) * cfg.facade_per_m2_eur
     joinery_cost = (

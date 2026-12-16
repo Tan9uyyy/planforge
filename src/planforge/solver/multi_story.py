@@ -111,6 +111,18 @@ def _solve_joint_multi_story(
                 )
                 vertical_wet_terms.append(-2 * (dx + dy))
 
+    # 3. Structural load-path hint: gentle bonus when major R+1 interior wall planes align with RDC walls
+    major0 = [i for i, s in enumerate(f0.room_specs) if s.min_area_m2 >= 10.0][:3]
+    for fi in floor_models[1:]:
+        majori = [i for i, s in enumerate(fi.room_specs) if s.min_area_m2 >= 9.0][:3]
+        for i0 in major0:
+            for ii in majori:
+                ax = model.new_bool_var(f"va_x_{fi.floor_index}_{i0}_{ii}")
+                ay = model.new_bool_var(f"va_y_{fi.floor_index}_{i0}_{ii}")
+                model.add(f0.x_end_vars[i0] == fi.x_end_vars[ii]).only_enforce_if(ax)
+                model.add(f0.y_end_vars[i0] == fi.y_end_vars[ii]).only_enforce_if(ay)
+                vertical_wet_terms.append(3 * (ax + ay))
+
     emphasis_modes = [(2, 2, 2, 1), (4, 1, 2, 1), (1, 4, 2, 1), (2, 2, 4, 2)]
     shift_2x_cells = max(2, round(1.5 / grid_step_m * 2))
     min_moved_rooms = max(1, min(2, len(f0.room_specs) // 2))
