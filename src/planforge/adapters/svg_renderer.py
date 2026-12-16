@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,12 +16,10 @@ def _draw_opening_svg(
     oy: float,
     room_w: float,
     room_h: float,
-    px: object,
+    px: Callable[[float], float],
     scale: int,
 ) -> list[str]:
     lines: list[str] = []
-    # px is callable float -> float
-    p = px  # type: ignore[assignment]
 
     if op.is_window_like:
         stroke = "#0284c7" if op.kind == "window" else "#0ea5e9"
@@ -28,13 +27,13 @@ def _draw_opening_svg(
         if op.wall in ("north", "south"):
             wy = oy if op.wall == "north" else oy + room_h
             lines.append(
-                f'<rect x="{p(ox + op.offset)}" y="{p(wy) - 4}" width="{op.width * scale}" height="8" '
+                f'<rect x="{px(ox + op.offset)}" y="{px(wy) - 4}" width="{op.width * scale}" height="8" '
                 f'fill="{fill}" stroke="{stroke}" stroke-width="1.5"/>'
             )
         else:
             wx = ox if op.wall == "west" else ox + room_w
             lines.append(
-                f'<rect x="{p(wx) - 4}" y="{p(oy + op.offset)}" width="8" height="{op.width * scale}" '
+                f'<rect x="{px(wx) - 4}" y="{px(oy + op.offset)}" width="8" height="{op.width * scale}" '
                 f'fill="{fill}" stroke="{stroke}" stroke-width="1.5"/>'
             )
         return lines
@@ -43,21 +42,21 @@ def _draw_opening_svg(
         if op.wall in ("north", "south"):
             wy = oy if op.wall == "north" else oy + room_h
             lines.append(
-                f'<line x1="{p(ox + op.offset)}" y1="{p(wy)}" x2="{p(ox + op.offset + op.width)}" y2="{p(wy)}" '
+                f'<line x1="{px(ox + op.offset)}" y1="{px(wy)}" x2="{px(ox + op.offset + op.width)}" y2="{px(wy)}" '
                 f'stroke="#ffffff" stroke-width="5"/>'
             )
             lines.append(
-                f'<line x1="{p(ox + op.offset)}" y1="{p(wy)}" x2="{p(ox + op.offset + op.width)}" y2="{p(wy)}" '
+                f'<line x1="{px(ox + op.offset)}" y1="{px(wy)}" x2="{px(ox + op.offset + op.width)}" y2="{px(wy)}" '
                 f'stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4,4"/>'
             )
         else:
             wx = ox if op.wall == "west" else ox + room_w
             lines.append(
-                f'<line x1="{p(wx)}" y1="{p(oy + op.offset)}" x2="{p(wx)}" y2="{p(oy + op.offset + op.width)}" '
+                f'<line x1="{px(wx)}" y1="{px(oy + op.offset)}" x2="{px(wx)}" y2="{px(oy + op.offset + op.width)}" '
                 f'stroke="#ffffff" stroke-width="5"/>'
             )
             lines.append(
-                f'<line x1="{p(wx)}" y1="{p(oy + op.offset)}" x2="{p(wx)}" y2="{p(oy + op.offset + op.width)}" '
+                f'<line x1="{px(wx)}" y1="{px(oy + op.offset)}" x2="{px(wx)}" y2="{px(oy + op.offset + op.width)}" '
                 f'stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4,4"/>'
             )
         return lines
@@ -66,13 +65,13 @@ def _draw_opening_svg(
         if op.wall in ("north", "south"):
             wy = oy if op.wall == "north" else oy + room_h
             lines.append(
-                f'<rect x="{p(ox + op.offset)}" y="{p(wy) - 3}" width="{op.width * scale}" height="6" '
+                f'<rect x="{px(ox + op.offset)}" y="{px(wy) - 3}" width="{op.width * scale}" height="6" '
                 f'fill="#fbbf24" stroke="#b45309" stroke-width="1.5"/>'
             )
         else:
             wx = ox if op.wall == "west" else ox + room_w
             lines.append(
-                f'<rect x="{p(wx) - 3}" y="{p(oy + op.offset)}" width="6" height="{op.width * scale}" '
+                f'<rect x="{px(wx) - 3}" y="{px(oy + op.offset)}" width="6" height="{op.width * scale}" '
                 f'fill="#fbbf24" stroke="#b45309" stroke-width="1.5"/>'
             )
         return lines
@@ -81,9 +80,9 @@ def _draw_opening_svg(
     r_px = op.width * scale
     if op.wall in ("north", "south"):
         wy = oy if op.wall == "north" else oy + room_h
-        x0 = p(ox + op.offset)
-        x1 = p(ox + op.offset + op.width)
-        y0 = p(wy)
+        x0 = px(ox + op.offset)
+        x1 = px(ox + op.offset + op.width)
+        y0 = px(wy)
         lines.append(f'<line x1="{x0}" y1="{y0}" x2="{x1}" y2="{y0}" stroke="#ffffff" stroke-width="5"/>')
         if op.kind == "sliding_door":
             lines.append(f'<line x1="{x0}" y1="{y0}" x2="{x1}" y2="{y0}" stroke="#f59e0b" stroke-width="2.5"/>')
@@ -96,9 +95,9 @@ def _draw_opening_svg(
                 lines.append(f'<path d="M {x0} {y0 - r_px} A {r_px} {r_px} 0 0 1 {x1} {y0}" fill="none" stroke="#f59e0b" stroke-width="1" stroke-dasharray="3,3"/>')
     else:
         wx = ox if op.wall == "west" else ox + room_w
-        y0 = p(oy + op.offset)
-        y1 = p(oy + op.offset + op.width)
-        x0 = p(wx)
+        y0 = px(oy + op.offset)
+        y1 = px(oy + op.offset + op.width)
+        x0 = px(wx)
         lines.append(f'<line x1="{x0}" y1="{y0}" x2="{x0}" y2="{y1}" stroke="#ffffff" stroke-width="5"/>')
         if op.kind == "sliding_door":
             lines.append(f'<line x1="{x0}" y1="{y0}" x2="{x0}" y2="{y1}" stroke="#f59e0b" stroke-width="2.5"/>')
@@ -117,12 +116,11 @@ def _draw_fixture_symbol(
     pf: PlacedFixture,
     ox: float,
     oy: float,
-    px: object,
+    px: Callable[[float], float],
     scale: int,
 ) -> list[str]:
-    p = px  # type: ignore[assignment]
     b = pf.body
-    x1, y1 = p(ox + b.x1), p(oy + b.y1)
+    x1, y1 = px(ox + b.x1), px(oy + b.y1)
     w, h = b.width * scale, b.height * scale
     cx, cy = x1 + w / 2.0, y1 + h / 2.0
     cat = pf.spec.category
@@ -248,7 +246,9 @@ def export_layout_svg(room: Room, layout: ScoredLayout, output_path: str | Path,
         lines.append(f'<polygon points="{pts}" fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="5,5"/>')
 
     lines.append("</svg>")
-    Path(output_path).write_text("\n".join(lines), encoding="utf-8")
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines), encoding="utf-8")
 
 
 def render_floor_svg_string(

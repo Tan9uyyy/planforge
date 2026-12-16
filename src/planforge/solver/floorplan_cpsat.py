@@ -86,12 +86,12 @@ class _FloorModelVars:
     x_end_vars: list[cp_model.IntVar]
     y_end_vars: list[cp_model.IntVar]
     area_vars: list[cp_model.IntVar]
-    south_terms: list[cp_model.LinearExpr]
-    wet_terms: list[cp_model.LinearExpr]
-    day_night_terms: list[cp_model.LinearExpr]
-    target_area_terms: list[cp_model.LinearExpr]
-    orient_terms: list[cp_model.LinearExpr]
-    preferred_adj_terms: list[cp_model.LinearExpr]
+    south_terms: list[cp_model.LinearExprT]
+    wet_terms: list[cp_model.LinearExprT]
+    day_night_terms: list[cp_model.LinearExprT]
+    target_area_terms: list[cp_model.LinearExprT]
+    orient_terms: list[cp_model.LinearExprT]
+    preferred_adj_terms: list[cp_model.LinearExprT]
 
     def extract(self, solver: cp_model.CpSolver, variant_id: str, obj_score: int) -> SolvedFloorplan:
         solved_rooms: list[SolvedRoom] = []
@@ -368,7 +368,7 @@ def _build_floor_cp_model(
     model.add_no_overlap_2d(all_x_ivs, all_y_ivs)
     model.add(sum(area_vars) == net_cells)
 
-    preferred_adj_terms: list[cp_model.LinearExpr] = []
+    preferred_adj_terms: list[cp_model.LinearExprT] = []
     for idx, rule in enumerate(adjacencies):
         if rule.room_a not in idx_by_id or rule.room_b not in idx_by_id:
             continue
@@ -411,9 +411,9 @@ def _build_floor_cp_model(
                 model.add_bool_or([*dirs, is_adj.negated()])
                 preferred_adj_terms.append(rule.weight * is_adj)
 
-    south_terms: list[cp_model.LinearExpr] = []
-    orient_terms: list[cp_model.LinearExpr] = []
-    target_area_terms: list[cp_model.LinearExpr] = []
+    south_terms: list[cp_model.LinearExprT] = []
+    orient_terms: list[cp_model.LinearExprT] = []
+    target_area_terms: list[cp_model.LinearExprT] = []
     side_flag_map = {
         "north": north_flags,
         "south": south_flags,
@@ -434,7 +434,7 @@ def _build_floor_cp_model(
             model.add_abs_equality(diff, area_vars[i] - t_cells)
             target_area_terms.append(-2 * diff)
 
-    wet_terms: list[cp_model.LinearExpr] = []
+    wet_terms: list[cp_model.LinearExprT] = []
     wet_indices = [i for i, spec in enumerate(room_specs) if spec.category == "wet"]
     if len(wet_indices) >= 2:
         cx2_vars = [x_vars[i] + x_end_vars[i] for i in wet_indices]
@@ -459,7 +459,7 @@ def _build_floor_cp_model(
             model.add_abs_equality(dy, (y_vars[wi] + y_end_vars[wi]) - ay2)
             wet_terms.append(-1 * (dx + dy))
 
-    day_night_terms: list[cp_model.LinearExpr] = []
+    day_night_terms: list[cp_model.LinearExprT] = []
     day_indices = [i for i, s in enumerate(room_specs) if s.zone == "day" and s.category == "living"]
     night_indices = [i for i, s in enumerate(room_specs) if s.zone == "night" or s.category == "bedroom"]
     if day_indices and night_indices:
@@ -551,12 +551,12 @@ def solve_floorplan_cpsat(
 
         w_s, w_w, w_dn, w_t = emphasis_modes[v_idx % len(emphasis_modes)]
         obj_expr = (
-            w_s * sum(fvars.south_terms)
-            + w_w * sum(fvars.wet_terms)
-            + w_dn * sum(fvars.day_night_terms)
-            + w_t * sum(fvars.target_area_terms)
-            + 2 * sum(fvars.orient_terms)
-            + 2 * sum(fvars.preferred_adj_terms)
+            w_s * cp_model.LinearExpr.sum(fvars.south_terms)
+            + w_w * cp_model.LinearExpr.sum(fvars.wet_terms)
+            + w_dn * cp_model.LinearExpr.sum(fvars.day_night_terms)
+            + w_t * cp_model.LinearExpr.sum(fvars.target_area_terms)
+            + 2 * cp_model.LinearExpr.sum(fvars.orient_terms)
+            + 2 * cp_model.LinearExpr.sum(fvars.preferred_adj_terms)
         )
         model.maximize(obj_expr)
         solver.parameters.max_time_in_seconds = per_solve_time
@@ -642,4 +642,6 @@ def export_floorplan_svg(plan: SolvedFloorplan, output_path: str | Path, scale: 
             f'fill="none" stroke="#0f172a" stroke-width="5"/>'
         )
     lines.append("</svg>")
-    Path(output_path).write_text("\n".join(lines), encoding="utf-8")
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines), encoding="utf-8")

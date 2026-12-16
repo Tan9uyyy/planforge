@@ -5,6 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from planforge.adapters.svg_renderer import export_layout_svg
 from planforge.core.models import FixtureSpec, Opening, Room, UtilityPoint
+from planforge.core.paths import get_output_dir
 from planforge.solver.generator import generate_valid_layouts
 from planforge.solver.scorer import score_kitchen_layout
 from planforge.rules.nfc15100 import generate_kitchen_electrical_plan
@@ -44,13 +45,15 @@ def main() -> None:
         print(f"#{rank} [{item.total_score}/100] {item.breakdown} -> {pos_str}")
 
     if scored:
-        out_file = Path("top_kitchen_layout.svg")
+        out_file = get_output_dir("kitchen", "svg") / "top_kitchen_layout.svg"
         export_layout_svg(kitchen, scored[0], out_file)
         print(f"\nPlan optimal généré : {out_file.resolve()}")
 
     elec_plan = generate_kitchen_electrical_plan(kitchen, scored[0].placements)
     print(f"Conforme NF C 15-100 : {elec_plan.compliant} | Longueur gaine estimée : {elec_plan.estimated_cable_length_m} m")
-    export_layout_dxf(kitchen, scored[0], "top_kitchen_layout.dxf", electrical_plan=elec_plan)
+    dxf_file = get_output_dir("kitchen", "dxf") / "top_kitchen_layout.dxf"
+    export_layout_dxf(kitchen, scored[0], dxf_file, electrical_plan=elec_plan)
+    print(f"Plan CAO DXF généré : {dxf_file.resolve()}")
 
 if __name__ == "__main__":
     main()

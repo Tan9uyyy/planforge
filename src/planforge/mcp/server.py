@@ -22,6 +22,7 @@ from ..catalog import (
     list_fixtures_by_room_type,
 )
 from ..core.models import FixtureSpec, Opening, Room, UtilityPoint
+from ..core.paths import get_output_dir
 from ..core.project_io import project_from_dict
 from ..rules.nfc15100 import generate_kitchen_electrical_plan, generate_room_electrical_plan
 from ..scoring.criteria import evaluate_room_layout
@@ -41,7 +42,7 @@ def generate_full_floorplan(
     building_height_m: float,
     rooms: list[dict[str, Any]],
     adjacencies: list[dict[str, Any]],
-    output_svg_path: str = "planforge_house.svg",
+    output_svg_path: str | None = None,
 ) -> dict[str, Any]:
     """Generate and optimize a complete residential floorplan with CP-SAT, automatic doors, and kitchen interior layout."""
     specs = [
@@ -85,7 +86,11 @@ def generate_full_floorplan(
     if not result:
         return {"status": "infeasible", "message": "No valid partition found. Relax area or adjacency bounds."}
 
-    out_path = Path(output_svg_path).resolve()
+    out_path = (
+        Path(output_svg_path).resolve()
+        if output_svg_path
+        else (get_output_dir("mcp", "svg") / "planforge_house.svg").resolve()
+    )
     export_full_house_svg(result, out_path)
 
     kitchen_detail = result.detailed_rooms.get("cuisine")
@@ -130,7 +135,7 @@ def optimize_single_kitchen(
     water_riser_x: float = 0.15,
     water_riser_y: float = 0.15,
     export_dxf: bool = True,
-    output_prefix: str = "kitchen_optimized",
+    output_prefix: str | None = None,
 ) -> dict[str, Any]:
     """Optimize a single kitchen layout, audit NF C 15-100 compliance, and export SVG + multi-layer DXF."""
     room = Room(
@@ -162,12 +167,18 @@ def optimize_single_kitchen(
     best = scored[0]
     elec = generate_kitchen_electrical_plan(room, best.placements)
 
-    svg_path = Path(f"{output_prefix}.svg").resolve()
+    if output_prefix:
+        prefix_p = Path(output_prefix)
+        svg_path = prefix_p.with_suffix(".svg").resolve()
+        dxf_target = prefix_p.with_suffix(".dxf")
+    else:
+        svg_path = (get_output_dir("mcp", "svg") / "kitchen_optimized.svg").resolve()
+        dxf_target = get_output_dir("mcp", "dxf") / "kitchen_optimized.dxf"
     export_layout_svg(room, best, svg_path)
 
     dxf_path_str: str | None = None
     if export_dxf:
-        dxf_path = export_layout_dxf(room, best, f"{output_prefix}.dxf", electrical_plan=elec)
+        dxf_path = export_layout_dxf(room, best, dxf_target, electrical_plan=elec)
         dxf_path_str = str(dxf_path.resolve())
 
     return {
@@ -304,10 +315,14 @@ def explore_house_designs(
     if output_dir:
         out_p = Path(output_dir).resolve()
         out_p.mkdir(parents=True, exist_ok=True)
+        svg_dir = out_p / "svg"
+        dxf_dir = out_p / "dxf"
+        svg_dir.mkdir(parents=True, exist_ok=True)
+        dxf_dir.mkdir(parents=True, exist_ok=True)
         html_p = export_interactive_html(report, out_p / "dashboard.html")
         best = report.variants[0]
-        svg_p = export_house_svg(best, out_p / "best_floor_0.svg", floor_index=0)
-        dxf_p = export_full_house_dxf(best, out_p / "best_floor_0.dxf", floor_index=0)
+        svg_p = export_house_svg(best, svg_dir / "best_floor_0.svg", floor_index=0)
+        dxf_p = export_full_house_dxf(best, dxf_dir / "best_floor_0.dxf", floor_index=0)
         artifacts = {"dashboard_html": str(html_p), "svg": str(svg_p), "dxf": str(dxf_p)}
 
     return {

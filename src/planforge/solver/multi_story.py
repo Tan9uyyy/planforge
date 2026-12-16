@@ -90,7 +90,7 @@ def _solve_joint_multi_story(
             model.add(fb.y_end_vars[ib] - fa.y_vars[ia] >= shaft_min_cells)
 
     # 2. Vertical wet core alignment bonus between ground and upper floors
-    vertical_wet_terms: list[cp_model.LinearExpr] = []
+    vertical_wet_terms: list[cp_model.LinearExprT] = []
     f0 = floor_models[0]
     wet0 = [i for i, s in enumerate(f0.room_specs) if s.category == "wet"]
     for fi in floor_models[1:]:
@@ -123,19 +123,19 @@ def _solve_joint_multi_story(
             break
 
         w_s, w_w, w_dn, w_t = emphasis_modes[v_idx % len(emphasis_modes)]
-        obj_parts: list[cp_model.LinearExpr] = list(vertical_wet_terms)
+        obj_parts: list[cp_model.LinearExprT] = list(vertical_wet_terms)
         for fm in floor_models:
             obj_parts.extend(
                 [
-                    w_s * sum(fm.south_terms),
-                    w_w * sum(fm.wet_terms),
-                    w_dn * sum(fm.day_night_terms),
-                    w_t * sum(fm.target_area_terms),
-                    2 * sum(fm.orient_terms),
-                    2 * sum(fm.preferred_adj_terms),
+                    w_s * cp_model.LinearExpr.sum(fm.south_terms),
+                    w_w * cp_model.LinearExpr.sum(fm.wet_terms),
+                    w_dn * cp_model.LinearExpr.sum(fm.day_night_terms),
+                    w_t * cp_model.LinearExpr.sum(fm.target_area_terms),
+                    2 * cp_model.LinearExpr.sum(fm.orient_terms),
+                    2 * cp_model.LinearExpr.sum(fm.preferred_adj_terms),
                 ]
             )
-        model.maximize(sum(obj_parts))
+        model.maximize(cp_model.LinearExpr.sum(obj_parts))
         solver.parameters.max_time_in_seconds = per_solve_time
         status = solver.solve(model)
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):

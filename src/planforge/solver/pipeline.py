@@ -345,4 +345,6 @@ def export_full_house_svg(result: FullHouseResult, output_path: str | Path, scal
         f'fill="none" stroke="#0f172a" stroke-width="5"/>'
     )
     lines.append("</svg>")
-    Path(output_path).write_text("\n".join(lines), encoding="utf-8")
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines), encoding="utf-8")

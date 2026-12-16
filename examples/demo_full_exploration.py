@@ -53,9 +53,13 @@ def main() -> None:
 
     if report.variants:
         best = report.variants[0]
+        svg_dir = out_dir / "svg"
+        dxf_dir = out_dir / "dxf"
+        svg_dir.mkdir(parents=True, exist_ok=True)
+        dxf_dir.mkdir(parents=True, exist_ok=True)
         for fp in best.house.floors:
-            export_house_svg(best, out_dir / f"best_floor_{fp.floor_index}.svg", floor_index=fp.floor_index)
-            export_full_house_dxf(best, out_dir / f"best_floor_{fp.floor_index}.dxf", floor_index=fp.floor_index)
+            export_house_svg(best, svg_dir / f"best_floor_{fp.floor_index}.svg", floor_index=fp.floor_index)
+            export_full_house_dxf(best, dxf_dir / f"best_floor_{fp.floor_index}.dxf", floor_index=fp.floor_index)
 
     print(f"\nDashboard interactif HTML : {html_p.resolve()}")
 

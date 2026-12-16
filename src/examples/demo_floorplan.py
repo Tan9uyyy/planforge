@@ -3,6 +3,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from planforge.core.paths import get_output_dir
 from planforge.solver.floorplan_cpsat import (
     AdjacencyRule,
     RoomSpec,
@@ -50,7 +51,7 @@ def main() -> None:
     for r in best.rooms:
         print(f"  - {r.spec.label:<22} : {r.area_m2:>5.1f} m² | x=[{r.rect.x1:.1f}, {r.rect.x2:.1f}], y=[{r.rect.y1:.1f}, {r.rect.y2:.1f}]")
 
-    out_svg = Path("full_floorplan_cpsat.svg")
+    out_svg = get_output_dir("floorplan", "svg") / "full_floorplan_cpsat.svg"
     export_floorplan_svg(best, out_svg)
     print(f"\nPlan d'ensemble généré : {out_svg.resolve()}")
 

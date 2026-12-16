@@ -513,7 +513,7 @@ def solve_room_layouts_cpsat(
             active_vars.append(is_used)
         else:
             model.add_exactly_one(bvars)
-            active_vars.append(model.new_constant(1))  # type: ignore[arg-type]
+            active_vars.append(model.new_constant(1))
 
     # Pairwise conflict constraints
     n_fix = len(included_specs)
@@ -543,7 +543,7 @@ def solve_room_layouts_cpsat(
                         )
 
     # Objective: reward optional items, plumbing proximity, window daylight, and wall flushness
-    obj_terms: list[cp_model.LinearExpr] = []
+    obj_terms: list[cp_model.LinearExprT] = []
     water_risers = [u for u in room.utilities if u.kind in ("water_riser", "drain_stack")]
     windows = [op for op in room.openings if op.is_window_like]
     win_centers = [
@@ -574,7 +574,7 @@ def solve_room_layouts_cpsat(
                 obj_terms.append(score_c * choice_vars[i][j])
 
     if obj_terms:
-        model.maximize(sum(obj_terms))
+        model.maximize(cp_model.LinearExpr.sum(obj_terms))
 
     solutions: list[list[PlacedFixture]] = []
     seen_topologies: set[tuple[tuple[str, str, int, int], ...]] = set()
@@ -603,7 +603,7 @@ def solve_room_layouts_cpsat(
             solutions.append(chosen)
 
         # No-good cut forcing at least one fixture to move >= 0.45m or change wall/rotation
-        cut_literals: list[cp_model.IntVar] = []
+        cut_literals: list[cp_model.LiteralT] = []
         for i, j_sel in chosen_indices:
             p_sel = cands_per_fix[i][j_sel]
             # Ban all candidates in the exact same close neighborhood on the same wall/rotation

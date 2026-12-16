@@ -67,8 +67,8 @@ class TestCliAndMcp(unittest.TestCase):
             rm_out = t / "out_room"
             rm_res = runner.invoke(cli, ["room", str(room_p), "--mode", "fast", "--output", str(rm_out)])
             self.assertEqual(rm_res.exit_code, 0)
-            self.assertTrue((rm_out / "room_best.svg").exists())
-            self.assertTrue((rm_out / "room_best.dxf").exists())
+            self.assertTrue((rm_out / "svg" / "room_best.svg").exists())
+            self.assertTrue((rm_out / "dxf" / "room_best.dxf").exists())
 
             solve_out = t / "out_house"
             solve_res = runner.invoke(
@@ -78,6 +78,8 @@ class TestCliAndMcp(unittest.TestCase):
             self.assertEqual(solve_res.exit_code, 0)
             self.assertTrue((solve_out / "dashboard.html").exists())
             self.assertTrue((solve_out / "report.json").exists())
+            self.assertTrue((solve_out / "svg" / "best_floor_0.svg").exists())
+            self.assertTrue((solve_out / "dxf" / "best_floor_0.dxf").exists())
 
             cmp_res = runner.invoke(
                 cli, ["compare", str(solve_out / "report.json"), "--profile", "budget_optimizer"]

@@ -26,6 +26,7 @@ from .catalog import (
     normalize_weights,
 )
 from .core.models import Opening, Room, UtilityPoint
+from .core.paths import get_output_dir
 from .core.project_io import load_project_json
 from .rules.nfc15100 import generate_room_electrical_plan
 from .scoring.criteria import evaluate_room_layout
@@ -201,8 +202,8 @@ def cmd_catalog(room_type: str, profiles: bool) -> None:
 @click.option("--profile", default=None, help="Profil d'intention (remplace celui du JSON).")
 @click.option("--variants", default=4, show_default=True, help="Nombre de variantes topologiques par enveloppe.")
 @click.option("--mode", type=click.Choice(["fast", "balanced", "exhaustive"]), default="balanced", show_default=True)
-@click.option("--output", default="out", show_default=True, help="Dossier de sortie.")
-def cmd_solve(project_json: str, profile: str | None, variants: int, mode: SolverMode, output: str) -> None:
+@click.option("--output", default=None, help="Dossier de sortie (par défaut out/<nom_projet>/).")
+def cmd_solve(project_json: str, profile: str | None, variants: int, mode: SolverMode, output: str | None) -> None:
     """Explore les combinaisons d'un projet complet et génère HTML, SVG, DXF, JSON, CSV et Markdown."""
     spec = load_project_json(project_json)
     prof = get_profile(profile) if profile else None
@@ -212,8 +213,12 @@ def cmd_solve(project_json: str, profile: str | None, variants: int, mode: Solve
         max_variants_per_footprint=variants,
         mode=mode,
     )
-    out_dir = Path(output)
+    out_dir = Path(output) if output else get_output_dir(Path(project_json).stem)
     out_dir.mkdir(parents=True, exist_ok=True)
+    svg_dir = out_dir / "svg"
+    dxf_dir = out_dir / "dxf"
+    svg_dir.mkdir(parents=True, exist_ok=True)
+    dxf_dir.mkdir(parents=True, exist_ok=True)
 
     if not report.variants:
         click.echo("Aucune configuration faisable trouvée. Assouplissez les surfaces ou adjacences.", err=True)
@@ -226,8 +231,8 @@ def cmd_solve(project_json: str, profile: str | None, variants: int, mode: Solve
 
     best = report.variants[0]
     for fp in best.house.floors:
-        export_house_svg(best, out_dir / f"best_floor_{fp.floor_index}.svg", floor_index=fp.floor_index)
-        export_full_house_dxf(best, out_dir / f"best_floor_{fp.floor_index}.dxf", floor_index=fp.floor_index)
+        export_house_svg(best, svg_dir / f"best_floor_{fp.floor_index}.svg", floor_index=fp.floor_index)
+        export_full_house_dxf(best, dxf_dir / f"best_floor_{fp.floor_index}.dxf", floor_index=fp.floor_index)
 
     click.echo(f"Exploration terminée : {len(report.variants)} variante(s) | Front de Pareto : {report.pareto_ids}")
     for rank, sh in enumerate(report.variants[:5], start=1):
@@ -240,8 +245,8 @@ def cmd_solve(project_json: str, profile: str | None, variants: int, mode: Solve
 @click.argument("room_json", type=click.Path(exists=True))
 @click.option("--step", default=0.15, show_default=True, help="Pas d'exploration (m).")
 @click.option("--mode", type=click.Choice(["fast", "balanced", "exhaustive"]), default="balanced", show_default=True)
-@click.option("--output", default="out_room", show_default=True, help="Dossier de sortie.")
-def cmd_room(room_json: str, step: float, mode: SolverMode, output: str) -> None:
+@click.option("--output", default=None, help="Dossier de sortie (par défaut out/room_<nom>/).")
+def cmd_room(room_json: str, step: float, mode: SolverMode, output: str | None) -> None:
     """Optimise l'agencement et l'espacement fin d'une seule pièce définie en JSON."""
     raw = json.loads(Path(room_json).read_text(encoding="utf-8"))
     openings = [Opening(**op) for op in raw.get("openings", [])]
@@ -266,12 +271,15 @@ def cmd_room(room_json: str, step: float, mode: SolverMode, output: str) -> None
         click.echo("Aucun agencement valide trouvé pour cette pièce.", err=True)
         raise SystemExit(1)
 
-    out_dir = Path(output)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = Path(output) if output else get_output_dir(f"room_{Path(room_json).stem}")
+    svg_dir = out_dir / "svg"
+    dxf_dir = out_dir / "dxf"
+    svg_dir.mkdir(parents=True, exist_ok=True)
+    dxf_dir.mkdir(parents=True, exist_ok=True)
     best = layouts[0]
     elec = generate_room_electrical_plan(rm, best.placements)
-    export_layout_svg(rm, best, out_dir / "room_best.svg")
-    export_layout_dxf(rm, best, out_dir / "room_best.dxf", electrical_plan=elec)
+    export_layout_svg(rm, best, svg_dir / "room_best.svg")
+    export_layout_dxf(rm, best, dxf_dir / "room_best.dxf", electrical_plan=elec)
 
     click.echo(f"Pièce '{rm.name}' optimisée — {len(layouts)} meilleure(s) combinaison(s) retenue(s) :")
     for i, sl in enumerate(layouts, start=1):

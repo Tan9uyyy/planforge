@@ -5,6 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from planforge.adapters.dxf_exporter import export_layout_dxf
 from planforge.core.models import FixtureSpec
+from planforge.core.paths import get_output_dir
 from planforge.solver.floorplan_cpsat import AdjacencyRule, RoomSpec
 from planforge.solver.pipeline import export_full_house_svg, run_full_house_pipeline
 
@@ -61,7 +62,7 @@ def main() -> None:
         if detail.electrical_plan:
             print(f"      -> Électricité NF C 15-100 : conforme={detail.electrical_plan.compliant}, gaines={detail.electrical_plan.estimated_cable_length_m}m")
 
-    svg_out = Path("full_house_end_to_end.svg")
+    svg_out = get_output_dir("end_to_end", "svg") / "full_house_end_to_end.svg"
     export_full_house_svg(result, svg_out)
     print(f"\nPlan complet SVG : {svg_out.resolve()}")
 
@@ -70,7 +71,7 @@ def main() -> None:
         dxf_out = export_layout_dxf(
             kitchen_detail.room,
             kitchen_detail.best_layout,
-            "kitchen_from_full_house.dxf",
+            get_output_dir("end_to_end", "dxf") / "kitchen_from_full_house.dxf",
             electrical_plan=kitchen_detail.electrical_plan,
         )
         print(f"Plan technique cuisine DXF (CADCraft) : {dxf_out.resolve()}")

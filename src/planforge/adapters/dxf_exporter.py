@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ..core.models import Opening, Room, ScoredLayout
 from ..rules.nfc15100 import ElectricalPlan
@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
 
 def _draw_opening_dxf(
-    msp: object,
+    msp: Any,
     op: Opening,
     ox_mm: float,
     oy_bot_mm: float,
@@ -19,7 +19,6 @@ def _draw_opening_dxf(
     room_h_mm: float,
     wall_t: float,
 ) -> None:
-    m = msp  # type: ignore[assignment]
     w_mm = round(op.width * 1000.0, 2)
     off_mm = round(op.offset * 1000.0, 2)
 
@@ -27,7 +26,7 @@ def _draw_opening_dxf(
         x0 = ox_mm + off_mm
         x1 = x0 + w_mm
         y_base = oy_bot_mm + room_h_mm if op.wall == "north" else oy_bot_mm - wall_t
-        m.add_lwpolyline(
+        msp.add_lwpolyline(
             [(x0, y_base), (x1, y_base), (x1, y_base + wall_t), (x0, y_base + wall_t)],
             close=True,
             dxfattribs={"layer": "ARCH_OPENINGS"},
@@ -35,7 +34,7 @@ def _draw_opening_dxf(
         if op.kind == "door" and op.swing in ("inward_left", "inward_right"):
             hinge_y = oy_bot_mm + room_h_mm if op.wall == "north" else oy_bot_mm
             start_ang, end_ang = (270, 360) if op.wall == "north" else (0, 90)
-            m.add_arc(
+            msp.add_arc(
                 center=(x0, hinge_y),
                 radius=w_mm,
                 start_angle=start_ang,
@@ -47,7 +46,7 @@ def _draw_opening_dxf(
         y1 = oy_bot_mm + room_h_mm - off_mm
         y0 = y1 - w_mm
         x_base = ox_mm - wall_t if op.wall == "west" else ox_mm + room_w_mm
-        m.add_lwpolyline(
+        msp.add_lwpolyline(
             [(x_base, y0), (x_base + wall_t, y0), (x_base + wall_t, y1), (x_base, y1)],
             close=True,
             dxfattribs={"layer": "ARCH_OPENINGS"},
@@ -55,7 +54,7 @@ def _draw_opening_dxf(
         if op.kind == "door" and op.swing in ("inward_left", "inward_right"):
             hinge_x = ox_mm if op.wall == "west" else ox_mm + room_w_mm
             start_ang, end_ang = (270, 360) if op.wall == "west" else (180, 270)
-            m.add_arc(
+            msp.add_arc(
                 center=(hinge_x, y1),
                 radius=w_mm,
                 start_angle=start_ang,
