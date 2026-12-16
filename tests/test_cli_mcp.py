@@ -80,6 +80,7 @@ class TestCliAndMcp(unittest.TestCase):
             self.assertTrue((solve_out / "report.json").exists())
             self.assertTrue((solve_out / "svg" / "best_floor_0.svg").exists())
             self.assertTrue((solve_out / "dxf" / "best_floor_0.dxf").exists())
+            self.assertTrue((solve_out / "ifc" / "best_house.ifc").exists())
 
             cmp_res = runner.invoke(
                 cli, ["compare", str(solve_out / "report.json"), "--profile", "budget_optimizer"]

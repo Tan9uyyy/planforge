@@ -10,6 +10,7 @@ import click
 
 from .adapters.dxf_exporter import export_full_house_dxf, export_layout_dxf
 from .adapters.html_report import export_interactive_html
+from .adapters.ifc_exporter import export_house_ifc
 from .adapters.report_exporter import (
     export_comparison_csv,
     export_report_json,
@@ -217,8 +218,10 @@ def cmd_solve(project_json: str, profile: str | None, variants: int, mode: Solve
     out_dir.mkdir(parents=True, exist_ok=True)
     svg_dir = out_dir / "svg"
     dxf_dir = out_dir / "dxf"
+    ifc_dir = out_dir / "ifc"
     svg_dir.mkdir(parents=True, exist_ok=True)
     dxf_dir.mkdir(parents=True, exist_ok=True)
+    ifc_dir.mkdir(parents=True, exist_ok=True)
 
     if not report.variants:
         click.echo("Aucune configuration faisable trouvée. Assouplissez les surfaces ou adjacences.", err=True)
@@ -230,6 +233,7 @@ def cmd_solve(project_json: str, profile: str | None, variants: int, mode: Solve
     export_summary_markdown(report, out_dir / "summary.md")
 
     best = report.variants[0]
+    export_house_ifc(best, ifc_dir / "best_house.ifc")
     for fp in best.house.floors:
         export_house_svg(best, svg_dir / f"best_floor_{fp.floor_index}.svg", floor_index=fp.floor_index)
         export_full_house_dxf(best, dxf_dir / f"best_floor_{fp.floor_index}.dxf", floor_index=fp.floor_index)

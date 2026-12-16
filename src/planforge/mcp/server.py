@@ -12,6 +12,7 @@ except ImportError:
 
 from ..adapters.dxf_exporter import export_full_house_dxf, export_layout_dxf
 from ..adapters.html_report import export_interactive_html
+from ..adapters.ifc_exporter import export_house_ifc
 from ..adapters.svg_renderer import export_house_svg, export_layout_svg
 from ..catalog import (
     FIXTURE_CATALOG,
@@ -317,13 +318,16 @@ def explore_house_designs(
         out_p.mkdir(parents=True, exist_ok=True)
         svg_dir = out_p / "svg"
         dxf_dir = out_p / "dxf"
+        ifc_dir = out_p / "ifc"
         svg_dir.mkdir(parents=True, exist_ok=True)
         dxf_dir.mkdir(parents=True, exist_ok=True)
+        ifc_dir.mkdir(parents=True, exist_ok=True)
         html_p = export_interactive_html(report, out_p / "dashboard.html")
         best = report.variants[0]
         svg_p = export_house_svg(best, svg_dir / "best_floor_0.svg", floor_index=0)
         dxf_p = export_full_house_dxf(best, dxf_dir / "best_floor_0.dxf", floor_index=0)
-        artifacts = {"dashboard_html": str(html_p), "svg": str(svg_p), "dxf": str(dxf_p)}
+        ifc_p = export_house_ifc(best, ifc_dir / "best_house.ifc")
+        artifacts = {"dashboard_html": str(html_p), "svg": str(svg_p), "dxf": str(dxf_p), "ifc": str(ifc_p)}
 
     return {
         "status": "ok",

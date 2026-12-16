@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from planforge.adapters.dxf_exporter import export_full_house_dxf
 from planforge.adapters.html_report import export_interactive_html
+from planforge.adapters.ifc_exporter import export_house_ifc
 from planforge.adapters.report_exporter import (
     export_comparison_csv,
     export_report_json,
@@ -55,8 +56,11 @@ def main() -> None:
         best = report.variants[0]
         svg_dir = out_dir / "svg"
         dxf_dir = out_dir / "dxf"
+        ifc_dir = out_dir / "ifc"
         svg_dir.mkdir(parents=True, exist_ok=True)
         dxf_dir.mkdir(parents=True, exist_ok=True)
+        ifc_dir.mkdir(parents=True, exist_ok=True)
+        export_house_ifc(best, ifc_dir / "best_house.ifc")
         for fp in best.house.floors:
             export_house_svg(best, svg_dir / f"best_floor_{fp.floor_index}.svg", floor_index=fp.floor_index)
             export_full_house_dxf(best, dxf_dir / f"best_floor_{fp.floor_index}.dxf", floor_index=fp.floor_index)
