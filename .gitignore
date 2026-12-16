@@ -19,11 +19,14 @@ htmlcov/
 .ruff_cache/
 
 # Fichiers générés par les scripts d'exemple / tests locaux
+out/
 *.svg
 *.dxf
 *.ifc
 *.pdf
+*.html
 !docs/**/*.svg
+!docs/**/*.html
 
 # Éditeurs & systèmes d'exploitation
 .vscode/
