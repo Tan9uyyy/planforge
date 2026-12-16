@@ -95,6 +95,7 @@ class RoomProgramConfig(BaseModel):
     zone: Literal["day", "night", "service", "circulation"] = "day"
     floor_index: int = Field(default=0, ge=0)
     target_area_m2: float | None = None
+    corridor_segments: int = Field(default=1, ge=1, le=3)
 
     @model_validator(mode="after")
     def _validate_ranges(self) -> RoomProgramConfig:
@@ -241,6 +242,7 @@ def project_from_dict(data: dict[str, Any]) -> HouseProjectSpec:
                 "zone": r.zone,
                 "floor_index": r.floor_index,
                 "target_area_m2": r.target_area_m2,
+                "corridor_segments": r.corridor_segments,
             }
             if r.room_type:
                 kwargs["room_type"] = r.room_type
@@ -331,6 +333,7 @@ def project_to_dict(spec: HouseProjectSpec) -> dict[str, Any]:
                     "zone": getattr(r, "zone", "day"),
                     "floor_index": getattr(r, "floor_index", fl.floor_index),
                     "target_area_m2": getattr(r, "target_area_m2", None),
+                    "corridor_segments": getattr(r, "corridor_segments", 1),
                 }
             )
         adjs_out = [

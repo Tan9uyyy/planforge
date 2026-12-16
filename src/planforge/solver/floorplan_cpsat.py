@@ -34,6 +34,7 @@ class RoomSpec:
     floor_index: int = 0
     target_area_m2: float | None = None
     room_type: str = ""
+    corridor_segments: int = 1
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,7 @@ class SolvedFloorplan:
     footprint_voids: list[Rect] = field(default_factory=list)
     variant_id: str = "v1"
     floor_index: int = 0
+    composite_groups: dict[str, list[str]] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
@@ -93,6 +95,7 @@ class _FloorModelVars:
     target_area_terms: list[cp_model.LinearExprT]
     orient_terms: list[cp_model.LinearExprT]
     preferred_adj_terms: list[cp_model.LinearExprT]
+    composite_groups: dict[str, list[str]] = field(default_factory=dict)
 
     def extract(self, solver: cp_model.CpSolver, variant_id: str, obj_score: int) -> SolvedFloorplan:
         solved_rooms: list[SolvedRoom] = []
@@ -120,6 +123,7 @@ class _FloorModelVars:
             footprint_voids=self.voids,
             variant_id=variant_id,
             floor_index=self.floor_index,
+            composite_groups=dict(self.composite_groups),
         )
 
 
@@ -240,7 +244,41 @@ def _build_floor_cp_model(
     if net_cells <= 0 or not room_specs:
         return None
 
-    idx_by_id = {spec.id: i for i, spec in enumerate(room_specs)}
+    from dataclasses import replace as _dc_replace
+
+    expanded_specs: list[RoomSpec] = []
+    composite_groups: dict[str, list[str]] = {}
+    composite_area_bounds: dict[str, tuple[float, float]] = {}
+    for spec in room_specs:
+        segs = max(1, min(3, getattr(spec, "corridor_segments", 1)))
+        if segs == 1:
+            expanded_specs.append(spec)
+        else:
+            seg_ids: list[str] = []
+            seg_min_side = max(1.0, min(spec.min_side_m, 1.4))
+            seg_min_area = max(1.5, round(spec.min_area_m2 / (segs * 1.4), 2))
+            for s_idx in range(segs):
+                sid = spec.id if s_idx == 0 else f"{spec.id}__seg{s_idx + 1}"
+                slabel = spec.label if s_idx == 0 else f"{spec.label} ({s_idx + 1})"
+                seg_ids.append(sid)
+                expanded_specs.append(
+                    _dc_replace(
+                        spec,
+                        id=sid,
+                        label=slabel,
+                        min_area_m2=seg_min_area,
+                        max_area_m2=spec.max_area_m2,
+                        min_side_m=seg_min_side,
+                        requires_exterior=spec.requires_exterior if s_idx == 0 else False,
+                        max_aspect_ratio=max(4.5, spec.max_aspect_ratio),
+                        target_area_m2=None,
+                        corridor_segments=1,
+                    )
+                )
+            composite_groups[spec.id] = seg_ids
+            composite_area_bounds[spec.id] = (spec.min_area_m2, spec.max_area_m2)
+
+    idx_by_id = {spec.id: i for i, spec in enumerate(expanded_specs)}
     x_vars, y_vars, w_vars, h_vars = [], [], [], []
     x_end_vars, y_end_vars, area_vars = [], [], []
     x_intervals, y_intervals = [], []
@@ -249,7 +287,7 @@ def _build_floor_cp_model(
 
     fixed_rects = fixed_room_rects or {}
 
-    for i, spec in enumerate(room_specs):
+    for i, spec in enumerate(expanded_specs):
         min_side = max(1, round(spec.min_side_m / grid_step_m))
         max_side_w = min(grid_w, round(spec.max_side_m / grid_step_m))
         max_side_h = min(grid_h, round(spec.max_side_m / grid_step_m))
@@ -370,47 +408,81 @@ def _build_floor_cp_model(
     model.add_no_overlap_2d(all_x_ivs, all_y_ivs)
     model.add(sum(area_vars) == net_cells)
 
+    for parent_id, seg_ids in composite_groups.items():
+        seg_indices = [idx_by_id[sid] for sid in seg_ids]
+        min_a, max_a = composite_area_bounds[parent_id]
+        min_c = max(1, round(min_a / cell_area_m2))
+        max_c = max(min_c, round(max_a / cell_area_m2))
+        model.add(sum(area_vars[si] for si in seg_indices) >= min_c)
+        model.add(sum(area_vars[si] for si in seg_indices) <= max_c)
+        min_conn = max(2, round(1.0 / grid_step_m))
+        root_i = seg_indices[0]
+        for branch_i in seg_indices[1:]:
+            cdirs = _add_shared_wall_reification(
+                model,
+                f"{prefix}_comp_{parent_id}_{branch_i}",
+                x_vars[root_i],
+                y_vars[root_i],
+                x_end_vars[root_i],
+                y_end_vars[root_i],
+                x_vars[branch_i],
+                y_vars[branch_i],
+                x_end_vars[branch_i],
+                y_end_vars[branch_i],
+                min_shared=min_conn,
+            )
+            model.add_bool_or(cdirs)
+
     preferred_adj_terms: list[cp_model.LinearExprT] = []
     for idx, rule in enumerate(adjacencies):
-        if rule.room_a not in idx_by_id or rule.room_b not in idx_by_id:
+        segs_a = composite_groups.get(rule.room_a, [rule.room_a])
+        segs_b = composite_groups.get(rule.room_b, [rule.room_b])
+        if not all(sa in idx_by_id for sa in segs_a) or not all(sb in idx_by_id for sb in segs_b):
             continue
-        a = idx_by_id[rule.room_a]
-        b = idx_by_id[rule.room_b]
         min_shared = max(1, round(rule.min_shared_wall_m / grid_step_m))
 
         if rule.relation == "forbidden":
-            _forbid_shared_wall(
-                model,
-                f"{prefix}_forbid_{idx}",
-                x_vars[a],
-                y_vars[a],
-                x_end_vars[a],
-                y_end_vars[a],
-                x_vars[b],
-                y_vars[b],
-                x_end_vars[b],
-                y_end_vars[b],
-                min_shared=1,
-            )
+            for sa in segs_a:
+                for sb in segs_b:
+                    a, b = idx_by_id[sa], idx_by_id[sb]
+                    _forbid_shared_wall(
+                        model,
+                        f"{prefix}_forbid_{idx}_{a}_{b}",
+                        x_vars[a],
+                        y_vars[a],
+                        x_end_vars[a],
+                        y_end_vars[a],
+                        x_vars[b],
+                        y_vars[b],
+                        x_end_vars[b],
+                        y_end_vars[b],
+                        min_shared=1,
+                    )
         else:
-            dirs = _add_shared_wall_reification(
-                model,
-                f"{prefix}_adj_{idx}",
-                x_vars[a],
-                y_vars[a],
-                x_end_vars[a],
-                y_end_vars[a],
-                x_vars[b],
-                y_vars[b],
-                x_end_vars[b],
-                y_end_vars[b],
-                min_shared=min_shared,
-            )
+            all_dirs: list[cp_model.IntVar] = []
+            for sa in segs_a:
+                for sb in segs_b:
+                    a, b = idx_by_id[sa], idx_by_id[sb]
+                    all_dirs.extend(
+                        _add_shared_wall_reification(
+                            model,
+                            f"{prefix}_adj_{idx}_{a}_{b}",
+                            x_vars[a],
+                            y_vars[a],
+                            x_end_vars[a],
+                            y_end_vars[a],
+                            x_vars[b],
+                            y_vars[b],
+                            x_end_vars[b],
+                            y_end_vars[b],
+                            min_shared=min_shared,
+                        )
+                    )
             if rule.relation == "required":
-                model.add_bool_or(dirs)
+                model.add_bool_or(all_dirs)
             else:
                 is_adj = model.new_bool_var(f"{prefix}_padj_{idx}")
-                model.add_bool_or([*dirs, is_adj.negated()])
+                model.add_bool_or([*all_dirs, is_adj.negated()])
                 preferred_adj_terms.append(rule.weight * is_adj)
 
     south_terms: list[cp_model.LinearExprT] = []
@@ -423,7 +495,7 @@ def _build_floor_cp_model(
         "east": east_flags,
     }
     solar_weights = wall_solar_weights(north_angle_deg)
-    for i, spec in enumerate(room_specs):
+    for i, spec in enumerate(expanded_specs):
         if spec.prefer_south:
             for w_side, sol_w in solar_weights.items():
                 if sol_w <= 0.10:
@@ -451,7 +523,7 @@ def _build_floor_cp_model(
             target_area_terms.append(-2 * diff)
 
     wet_terms: list[cp_model.LinearExprT] = []
-    wet_indices = [i for i, spec in enumerate(room_specs) if spec.category == "wet"]
+    wet_indices = [i for i, spec in enumerate(expanded_specs) if spec.category == "wet"]
     if len(wet_indices) >= 2:
         cx2_vars = [x_vars[i] + x_end_vars[i] for i in wet_indices]
         cy2_vars = [y_vars[i] + y_end_vars[i] for i in wet_indices]
@@ -476,8 +548,8 @@ def _build_floor_cp_model(
             wet_terms.append(-1 * (dx + dy))
 
     day_night_terms: list[cp_model.LinearExprT] = []
-    day_indices = [i for i, s in enumerate(room_specs) if s.zone == "day" and s.category == "living"]
-    night_indices = [i for i, s in enumerate(room_specs) if s.zone == "night" or s.category == "bedroom"]
+    day_indices = [i for i, s in enumerate(expanded_specs) if s.zone == "day" and s.category == "living"]
+    night_indices = [i for i, s in enumerate(expanded_specs) if s.zone == "night" or s.category == "bedroom"]
     if day_indices and night_indices:
         d_ref = day_indices[0]
         for ni in night_indices:
@@ -495,7 +567,7 @@ def _build_floor_cp_model(
         building_height_m=building_height_m,
         floor_index=floor_index,
         voids=voids,
-        room_specs=room_specs,
+        room_specs=expanded_specs,
         idx_by_id=idx_by_id,
         x_vars=x_vars,
         y_vars=y_vars,
@@ -510,6 +582,7 @@ def _build_floor_cp_model(
         target_area_terms=target_area_terms,
         orient_terms=orient_terms,
         preferred_adj_terms=preferred_adj_terms,
+        composite_groups=composite_groups,
     )
 
 
@@ -555,7 +628,7 @@ def solve_floorplan_cpsat(
         (2, 2, 1, 3),
     ]
     shift_2x_cells = max(2, round(diversity_min_shift_m / grid_step_m * 2))
-    min_moved_rooms = max(1, min(2, len(room_specs) // 2))
+    min_moved_rooms = max(1, min(2, len(fvars.room_specs) // 2))
     fixed_rects = fixed_room_rects or {}
 
     plans: list[SolvedFloorplan] = []
@@ -592,7 +665,7 @@ def solve_floorplan_cpsat(
             break
 
         moved_bools: list[cp_model.IntVar] = []
-        for i, spec in enumerate(room_specs):
+        for i, spec in enumerate(fvars.room_specs):
             if spec.id in fixed_rects:
                 continue
             prev_cx2 = solver.value(fvars.x_vars[i]) + solver.value(fvars.x_end_vars[i])

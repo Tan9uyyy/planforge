@@ -296,7 +296,7 @@ def render_floor_svg_string(
         )
     lines.append("</g>")
 
-    # Layer 1: Rooms
+    # Layer 1: Rooms (seamlessly mask shared divider lines between composite L/T corridor segments)
     lines.append('<g class="layer-rooms">')
     for sr in fp.rooms:
         b = sr.rect
@@ -313,6 +313,37 @@ def render_floor_svg_string(
             f'<text x="{px(cx)}" y="{px(cy) + 8}" font-family="sans-serif" font-size="9.5" '
             f'text-anchor="middle" fill="#334155">{sr.area_m2:.1f} m² ({b.width:.1f}×{b.height:.1f})</text>'
         )
+
+    # Erase interior boundary line between connected composite corridor segments
+    comp_groups = getattr(fp, "composite_groups", {}) or {}
+    sr_map = {sr.spec.id: sr for sr in fp.rooms}
+    for seg_ids in comp_groups.values():
+        if len(seg_ids) < 2:
+            continue
+        root_sr = sr_map.get(seg_ids[0])
+        if not root_sr:
+            continue
+        for branch_id in seg_ids[1:]:
+            br_sr = sr_map.get(branch_id)
+            if not br_sr:
+                continue
+            a, b = root_sr.rect, br_sr.rect
+            if abs(a.x2 - b.x1) <= 1e-4 or abs(a.x1 - b.x2) <= 1e-4:
+                x_s = a.x2 if abs(a.x2 - b.x1) <= 1e-4 else a.x1
+                y1, y2 = max(a.y1, b.y1), min(a.y2, b.y2)
+                if y2 > y1 + 0.1:
+                    lines.append(
+                        f'<line x1="{px(x_s)}" y1="{px(y1) + 2}" x2="{px(x_s)}" y2="{px(y2) - 2}" '
+                        f'stroke="{root_sr.spec.color}" stroke-width="3.2"/>'
+                    )
+            elif abs(a.y2 - b.y1) <= 1e-4 or abs(a.y1 - b.y2) <= 1e-4:
+                y_s = a.y2 if abs(a.y2 - b.y1) <= 1e-4 else a.y1
+                x1, x2 = max(a.x1, b.x1), min(a.x2, b.x2)
+                if x2 > x1 + 0.1:
+                    lines.append(
+                        f'<line x1="{px(x1) + 2}" y1="{px(y_s)}" x2="{px(x2) - 2}" y2="{px(y_s)}" '
+                        f'stroke="{root_sr.spec.color}" stroke-width="3.2"/>'
+                    )
     lines.append("</g>")
 
     # Map SolvedRoom -> matching Room key in scored_house.rooms_by_id

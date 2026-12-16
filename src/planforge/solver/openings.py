@@ -184,33 +184,70 @@ def build_rooms_with_openings(
     utilities_map: dict[str, list[UtilityPoint]] = {sr.spec.id: [] for sr in floorplan.rooms}
     connected_graph: dict[str, set[str]] = {sr.spec.id: set() for sr in floorplan.rooms}
 
-    # 1. Place doors for required & preferred adjacencies
+    # 0. Open archways between segments of composite L/T corridors
+    comp_groups = getattr(floorplan, "composite_groups", {}) or {}
+    for parent_id, seg_ids in comp_groups.items():
+        if len(seg_ids) < 2:
+            continue
+        root_sr = by_id.get(seg_ids[0])
+        if not root_sr:
+            continue
+        for branch_id in seg_ids[1:]:
+            branch_sr = by_id.get(branch_id)
+            if not branch_sr:
+                continue
+            seg_contact = shared_wall_segment(root_sr, branch_sr)
+            if seg_contact and seg_contact[4] >= 0.90:
+                w_a, o_a, w_b, o_b, s_len = seg_contact
+                arch_w = round(s_len - 0.10, 2)
+                openings_map[root_sr.spec.id].append(
+                    Opening(kind="archway", wall=w_a, offset=round(o_a + 0.05, 3), width=arch_w, swing="none", target_room_id=branch_sr.spec.id)
+                )
+                openings_map[branch_sr.spec.id].append(
+                    Opening(kind="archway", wall=w_b, offset=round(o_b + 0.05, 3), width=arch_w, swing="none", target_room_id=root_sr.spec.id)
+                )
+                connected_graph[root_sr.spec.id].add(branch_sr.spec.id)
+                connected_graph[branch_sr.spec.id].add(root_sr.spec.id)
+
+    # 1. Place doors for required & preferred adjacencies (resolving composite corridor segments)
     for rule in adjacencies:
         if rule.relation == "forbidden" or rule.connection_kind == "none":
             continue
-        sr_a = by_id.get(rule.room_a)
-        sr_b = by_id.get(rule.room_b)
-        if not sr_a or not sr_b:
-            continue
-        if sr_b.spec.id in connected_graph[sr_a.spec.id]:
-            continue
+        segs_a = comp_groups.get(rule.room_a, [rule.room_a])
+        segs_b = comp_groups.get(rule.room_b, [rule.room_b])
         kind_map: dict[str, OpeningKind] = {
             "archway": "archway",
             "sliding": "sliding_door",
             "door": "door",
             "acoustic_door": "door",
         }
-        ok = _add_door_pair(
-            sr_a,
-            sr_b,
-            openings_map,
-            kind=kind_map.get(rule.connection_kind, "door"),
-            prefer_open_kitchen=prefer_open_kitchen,
-            pmr_required=pmr_required,
-        )
-        if ok:
-            connected_graph[sr_a.spec.id].add(sr_b.spec.id)
-            connected_graph[sr_b.spec.id].add(sr_a.spec.id)
+        placed_pair = False
+        for sa in segs_a:
+            if placed_pair:
+                break
+            sr_a = by_id.get(sa)
+            if not sr_a:
+                continue
+            for sb in segs_b:
+                sr_b = by_id.get(sb)
+                if not sr_b:
+                    continue
+                if sr_b.spec.id in connected_graph[sr_a.spec.id]:
+                    placed_pair = True
+                    break
+                ok = _add_door_pair(
+                    sr_a,
+                    sr_b,
+                    openings_map,
+                    kind=kind_map.get(rule.connection_kind, "door"),
+                    prefer_open_kitchen=prefer_open_kitchen,
+                    pmr_required=pmr_required,
+                )
+                if ok:
+                    connected_graph[sr_a.spec.id].add(sr_b.spec.id)
+                    connected_graph[sr_b.spec.id].add(sr_a.spec.id)
+                    placed_pair = True
+                    break
 
     # 2. Ensure full house graph connectivity via BFS from entry / circulation / living
     if floorplan.rooms:

@@ -22,6 +22,7 @@ from ..rules.nfc15100 import ElectricalPlan, generate_kitchen_electrical_plan
 from ..scoring.criteria import evaluate_room_layout
 from ..scoring.engine import ScoredHouse, evaluate_house, rerank_houses
 from ..scoring.pareto import compute_pareto_front, sensitivity_analysis
+from .door_optimizer import optimize_doors_with_furniture
 from .floorplan_cpsat import (
     AdjacencyRule,
     RoomSpec,
@@ -151,6 +152,7 @@ def run_house_exploration(
     max_variants_per_footprint: int = 4,
     mode: SolverMode = "balanced",
     room_top_k: int = 3,
+    optimize_doors: bool = True,
 ) -> ExplorationReport:
     """Full combinatorial house exploration across footprints, layouts, and all rooms."""
     overrides = dict(project.profile_overrides)
@@ -200,6 +202,7 @@ def run_house_exploration(
 
             rooms_by_id: dict[str, Room] = {}
             room_layouts: dict[str, list[ScoredLayout]] = {}
+            floor_fixtures: dict[str, list[FixtureSpec]] = {}
 
             for fl_idx, fp_plan in enumerate(sh_raw.floors):
                 fl_spec = stack[fl_idx]
@@ -210,18 +213,24 @@ def run_house_exploration(
                     pmr_required=prof.pmr_required,
                     north_angle_deg=project.site.north_angle_deg,
                 )
+                fl_room_id_map: dict[str, str] = {}
                 for rid, rm in fl_rooms.items():
                     # Avoid ID collision if same room id appears on multiple floors (e.g. escalier)
                     unique_rid = rid if rid not in rooms_by_id else f"{rid}_f{fl_idx}"
                     rm.id = unique_rid
                     rooms_by_id[unique_rid] = rm
+                    fl_room_id_map[rid] = unique_rid
 
                     custom_fixs = project.fixtures_by_room.get(unique_rid) or project.fixtures_by_room.get(rid)
                     if custom_fixs is not None:
                         fixs = list(custom_fixs)
+                    elif "__seg" in rid:
+                        # Secondary L/T corridor branch stays clear of extra furniture by default
+                        fixs = []
                     else:
                         fixs = get_room_fixtures(rm.room_type, tier="standard", pmr=prof.pmr_required)
 
+                    floor_fixtures[unique_rid] = fixs
                     layouts = optimize_room(
                         room=rm,
                         fixtures=fixs,
@@ -231,6 +240,18 @@ def run_house_exploration(
                         score_fn=evaluate_room_layout,
                     )
                     room_layouts[unique_rid] = layouts
+
+                if optimize_doors:
+                    rooms_by_id, room_layouts, _ = optimize_doors_with_furniture(
+                        floorplan=fp_plan,
+                        rooms_by_id=rooms_by_id,
+                        fixtures_by_room=floor_fixtures,
+                        room_layouts=room_layouts,
+                        mode=mode,
+                        interior_step_m=project.interior_step_m,
+                        room_top_k=room_top_k,
+                        room_id_map=fl_room_id_map,
+                    )
 
             scored_house = evaluate_house(
                 variant_id=vid,
