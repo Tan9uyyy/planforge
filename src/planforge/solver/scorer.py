@@ -60,3 +60,10 @@ def score_kitchen_layout(room: Room, placements: list[PlacedFixture]) -> ScoredL
     }
     total = sum(breakdown[k] * weights[k] for k in weights)
     return ScoredLayout(placements=placements, total_score=round(total, 1), breakdown=breakdown)
+
+
+def score_any_room(room: Room, placements: list[PlacedFixture]) -> ScoredLayout:
+    """Bridge to the full 15-criterion room evaluator in planforge.scoring."""
+    from ..scoring.criteria import evaluate_room_layout
+
+    return evaluate_room_layout(room, placements)
