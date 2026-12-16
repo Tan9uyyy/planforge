@@ -1,17 +1,27 @@
 from __future__ import annotations
+
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
+
+from ..catalog.profiles import WeightProfile, get_profile
+from ..catalog.room_templates import get_room_fixtures
 from ..core.geometry import euclidean_dist
 from ..core.models import (
     FixtureSpec,
+    FloorSpec,
+    FootprintSpec,
+    HouseProjectSpec,
     Opening,
-    PlacedFixture,
     Room,
     ScoredLayout,
     UtilityPoint,
     WallSide,
 )
 from ..rules.nfc15100 import ElectricalPlan, generate_kitchen_electrical_plan
+from ..scoring.criteria import evaluate_room_layout
+from ..scoring.engine import ScoredHouse, evaluate_house, rerank_houses
+from ..scoring.pareto import compute_pareto_front, sensitivity_analysis
 from .floorplan_cpsat import (
     AdjacencyRule,
     RoomSpec,
@@ -20,6 +30,10 @@ from .floorplan_cpsat import (
     solve_floorplan_cpsat,
 )
 from .generator import generate_valid_layouts
+from .interior_solver import SolverMode, optimize_room
+from .multi_story import SolvedHouse, solve_multi_story_house
+from .openings import build_rooms_with_openings as _build_rooms_with_openings_v2
+from .openings import shared_wall_segment
 from .scorer import score_kitchen_layout
 
 
@@ -37,61 +51,20 @@ class FullHouseResult:
     total_cable_length_m: float = 0.0
 
 
+@dataclass
+class ExplorationReport:
+    project_name: str
+    profile: WeightProfile
+    variants: list[ScoredHouse] = field(default_factory=list)
+    pareto_ids: list[str] = field(default_factory=list)
+    sensitivity: dict[str, list[tuple[str, float]]] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
 def _shared_wall_segment(
     room_a: SolvedRoom, room_b: SolvedRoom
 ) -> tuple[WallSide, float, WallSide, float, float] | None:
-    """Find shared wall between room_a and room_b.
-
-    Returns (wall_a, offset_a, wall_b, offset_b, shared_length) or None if non-adjacent.
-    """
-    a, b = room_a.rect, room_b.rect
-    tol = 1e-4
-
-    # Vertical contact: A on left of B (A.east == B.west)
-    if abs(a.x2 - b.x1) <= tol:
-        y_start = max(a.y1, b.y1)
-        y_end = min(a.y2, b.y2)
-        if y_end - y_start > tol:
-            return ("east", round(y_start - a.y1, 3), "west", round(y_start - b.y1, 3), round(y_end - y_start, 3))
-
-    # Vertical contact: B on left of A (A.west == B.east)
-    if abs(a.x1 - b.x2) <= tol:
-        y_start = max(a.y1, b.y1)
-        y_end = min(a.y2, b.y2)
-        if y_end - y_start > tol:
-            return ("west", round(y_start - a.y1, 3), "east", round(y_start - b.y1, 3), round(y_end - y_start, 3))
-
-    # Horizontal contact: A above B (A.south == B.north)
-    if abs(a.y2 - b.y1) <= tol:
-        x_start = max(a.x1, b.x1)
-        x_end = min(a.x2, b.x2)
-        if x_end - x_start > tol:
-            return ("south", round(x_start - a.x1, 3), "north", round(x_start - b.x1, 3), round(x_end - x_start, 3))
-
-    # Horizontal contact: B above A (A.north == B.south)
-    if abs(a.y1 - b.y2) <= tol:
-        x_start = max(a.x1, b.x1)
-        x_end = min(a.x2, b.x2)
-        if x_end - x_start > tol:
-            return ("north", round(x_start - a.x1, 3), "south", round(x_start - b.x1, 3), round(x_end - x_start, 3))
-
-    return None
-
-
-def _exterior_walls(sr: SolvedRoom, building_w: float, building_h: float) -> list[tuple[WallSide, float]]:
-    """Return exterior walls of a solved room along with their available length."""
-    tol = 1e-4
-    r = sr.rect
-    walls: list[tuple[WallSide, float]] = []
-    if abs(r.y2 - building_h) <= tol:
-        walls.append(("south", r.width))
-    if abs(r.y1 - 0.0) <= tol:
-        walls.append(("north", r.width))
-    if abs(r.x1 - 0.0) <= tol:
-        walls.append(("west", r.height))
-    if abs(r.x2 - building_w) <= tol:
-        walls.append(("east", r.height))
-    return walls
+    return shared_wall_segment(room_a, room_b)
 
 
 def build_rooms_with_openings(
@@ -99,92 +72,7 @@ def build_rooms_with_openings(
     adjacencies: list[AdjacencyRule],
 ) -> dict[str, Room]:
     """Convert CP-SAT solved rooms into local Room models with doors, windows, and risers."""
-    by_id = {sr.spec.id: sr for sr in floorplan.rooms}
-    openings_map: dict[str, list[Opening]] = {sr.spec.id: [] for sr in floorplan.rooms}
-    utilities_map: dict[str, list[UtilityPoint]] = {sr.spec.id: [] for sr in floorplan.rooms}
-
-    # 1. Place interior doors (or wide pass-throughs) on required adjacent walls
-    for rule in adjacencies:
-        sr_a = by_id.get(rule.room_a)
-        sr_b = by_id.get(rule.room_b)
-        if not sr_a or not sr_b:
-            continue
-        contact = _shared_wall_segment(sr_a, sr_b)
-        if not contact:
-            continue
-        wall_a, off_a, wall_b, off_b, shared_len = contact
-        # Use wide opening (>= 1.80m) for living-kitchen pass-through, standard 0.90m door otherwise
-        is_open_pass = {rule.room_a, rule.room_b} == {"sejour", "cuisine"} and shared_len >= 2.0
-        door_w = min(2.0, round(shared_len - 0.20, 2)) if is_open_pass else min(0.90, round(shared_len - 0.10, 2))
-        margin = round((shared_len - door_w) / 2.0, 3)
-
-        openings_map[sr_a.spec.id].append(
-            Opening(kind="door", wall=wall_a, offset=round(off_a + margin, 3), width=door_w)
-        )
-        openings_map[sr_b.spec.id].append(
-            Opening(kind="door", wall=wall_b, offset=round(off_b + margin, 3), width=door_w)
-        )
-
-    # 2. Place exterior windows (preferring South facade) & main entrance door on circulation
-    for sr in floorplan.rooms:
-        ext = _exterior_walls(sr, floorplan.width_m, floorplan.height_m)
-        if not ext:
-            continue
-
-        if sr.spec.category == "circulation":
-            # Main front door on the first available exterior wall
-            entry_wall, wall_len = ext[0]
-            door_w = 1.00
-            off = round(max(0.20, (wall_len - door_w) / 2.0), 3)
-            openings_map[sr.spec.id].append(Opening(kind="door", wall=entry_wall, offset=off, width=door_w))
-        elif sr.spec.requires_exterior:
-            # Best facade is South if present, otherwise longest exterior wall
-            best_wall, wall_len = max(ext, key=lambda item: (item[0] == "south", item[1]))
-            win_w = round(min(2.40 if sr.spec.category == "living" else 1.40, wall_len * 0.55), 2)
-            off = round((wall_len - win_w) / 2.0, 3)
-            sill = 0.0 if sr.spec.category == "living" else 1.00
-            openings_map[sr.spec.id].append(
-                Opening(kind="window", wall=best_wall, offset=off, width=win_w, sill_height=sill)
-            )
-
-    # 3. Place shared plumbing risers in wet rooms closest to the wet-cluster centroid
-    wet_rooms = [sr for sr in floorplan.rooms if sr.spec.category == "wet"]
-    if wet_rooms:
-        cx = sum(sr.rect.center[0] for sr in wet_rooms) / len(wet_rooms)
-        cy = sum(sr.rect.center[1] for sr in wet_rooms) / len(wet_rooms)
-        for sr in wet_rooms:
-            corners = [
-                (sr.rect.x1 + 0.15, sr.rect.y1 + 0.15),
-                (sr.rect.x2 - 0.15, sr.rect.y1 + 0.15),
-                (sr.rect.x1 + 0.15, sr.rect.y2 - 0.15),
-                (sr.rect.x2 - 0.15, sr.rect.y2 - 0.15),
-            ]
-            gx, gy = min(corners, key=lambda pt: euclidean_dist(pt, (cx, cy)))
-            utilities_map[sr.spec.id].append(
-                UtilityPoint(
-                    kind="water_riser",
-                    x=round(gx - sr.rect.x1, 3),
-                    y=round(gy - sr.rect.y1, 3),
-                )
-            )
-
-    # 4. Place main electrical panel (GTL) in circulation or utility room
-    panel_host = next(
-        (sr for sr in floorplan.rooms if sr.spec.category in ("circulation", "utility")),
-        floorplan.rooms[0],
-    )
-    utilities_map[panel_host.spec.id].append(UtilityPoint(kind="electrical_panel", x=0.20, y=0.20))
-
-    rooms: dict[str, Room] = {}
-    for sr in floorplan.rooms:
-        rooms[sr.spec.id] = Room(
-            name=sr.spec.label,
-            width=sr.rect.width,
-            height=sr.rect.height,
-            openings=openings_map[sr.spec.id],
-            utilities=utilities_map[sr.spec.id],
-        )
-    return rooms
+    return _build_rooms_with_openings_v2(floorplan, adjacencies)
 
 
 def run_full_house_pipeline(
@@ -244,6 +132,138 @@ def run_full_house_pipeline(
     )
 
 
+def _footprint_label(fp: FootprintSpec, num_floors: int) -> str:
+    shape_names = {
+        "rectangle": "Rectangle",
+        "l_shape": "Maison en L",
+        "u_shape": "Maison en U",
+        "t_shape": "Maison en T",
+        "custom_voids": "Enveloppe sur mesure",
+    }
+    base = shape_names.get(fp.shape, fp.shape)
+    prefix = f"R+{num_floors - 1} " if num_floors > 1 else ""
+    return f"{prefix}{base} {fp.width_m:.0f}×{fp.height_m:.0f}m"
+
+
+def run_house_exploration(
+    project: HouseProjectSpec,
+    profile: WeightProfile | None = None,
+    max_variants_per_footprint: int = 4,
+    mode: SolverMode = "balanced",
+    room_top_k: int = 3,
+) -> ExplorationReport:
+    """Full combinatorial house exploration across footprints, layouts, and all rooms."""
+    overrides = dict(project.profile_overrides)
+    if project.target_budget_eur is not None and "target_budget_eur" not in overrides:
+        overrides["target_budget_eur"] = project.target_budget_eur
+    if project.pmr_required and "pmr_required" not in overrides:
+        overrides["pmr_required"] = True
+
+    prof = profile or get_profile(project.profile_name, overrides=overrides)
+    if not project.floors:
+        return ExplorationReport(project_name=project.name, profile=prof)
+
+    # Determine candidate floor stacks to explore
+    floor_stacks: list[tuple[str, list[FloorSpec]]] = []
+    if len(project.floors) == 1 and len(project.footprints) > 1:
+        base_fl = project.floors[0]
+        for fp_idx, fp in enumerate(project.footprints):
+            fl_copy = FloorSpec(
+                floor_index=base_fl.floor_index,
+                label=base_fl.label,
+                footprint=fp,
+                room_specs=base_fl.room_specs,
+                adjacencies=base_fl.adjacencies,
+                ceiling_height_m=base_fl.ceiling_height_m,
+            )
+            floor_stacks.append((f"fp{fp_idx + 1}", [fl_copy]))
+    else:
+        floor_stacks.append(("fp1", project.floors))
+
+    scored_variants: list[ScoredHouse] = []
+    variant_counter = 0
+
+    for fp_tag, stack in floor_stacks:
+        solved_houses = solve_multi_story_house(
+            floors=stack,
+            grid_step_m=project.grid_step_m,
+            max_variants=max_variants_per_footprint,
+            max_time_seconds=10.0,
+        )
+        fp_label = _footprint_label(stack[0].footprint, len(stack))
+
+        for sh_raw in solved_houses:
+            variant_counter += 1
+            vid = f"var_{variant_counter}_{fp_tag}"
+            sh_raw.variant_id = vid
+
+            rooms_by_id: dict[str, Room] = {}
+            room_layouts: dict[str, list[ScoredLayout]] = {}
+
+            for fl_idx, fp_plan in enumerate(sh_raw.floors):
+                fl_spec = stack[fl_idx]
+                fl_rooms = _build_rooms_with_openings_v2(
+                    fp_plan,
+                    fl_spec.adjacencies,
+                    prefer_open_kitchen=prof.prefer_open_kitchen,
+                    pmr_required=prof.pmr_required,
+                )
+                for rid, rm in fl_rooms.items():
+                    # Avoid ID collision if same room id appears on multiple floors (e.g. escalier)
+                    unique_rid = rid if rid not in rooms_by_id else f"{rid}_f{fl_idx}"
+                    rm.id = unique_rid
+                    rooms_by_id[unique_rid] = rm
+
+                    custom_fixs = project.fixtures_by_room.get(unique_rid) or project.fixtures_by_room.get(rid)
+                    if custom_fixs is not None:
+                        fixs = list(custom_fixs)
+                    else:
+                        fixs = get_room_fixtures(rm.room_type, tier="standard", pmr=prof.pmr_required)
+
+                    layouts = optimize_room(
+                        room=rm,
+                        fixtures=fixs,
+                        mode=mode,
+                        step_m=project.interior_step_m,
+                        top_k=room_top_k,
+                        score_fn=evaluate_room_layout,
+                    )
+                    room_layouts[unique_rid] = layouts
+
+            scored_house = evaluate_house(
+                variant_id=vid,
+                footprint_label=fp_label,
+                house=sh_raw,
+                rooms_by_id=rooms_by_id,
+                room_layouts=room_layouts,
+                profile=prof,
+            )
+            scored_variants.append(scored_house)
+
+    if scored_variants:
+        pareto_ids = compute_pareto_front(
+            scored_variants, axes=["ergonomics", "bioclimatic", "-cost_eur"]
+        )
+        sens = sensitivity_analysis(scored_variants)
+        scored_variants = rerank_houses(scored_variants, prof)
+    else:
+        pareto_ids = []
+        sens = {}
+
+    return ExplorationReport(
+        project_name=project.name,
+        profile=prof,
+        variants=scored_variants,
+        pareto_ids=pareto_ids,
+        sensitivity=sens,
+        metadata={
+            "mode": mode,
+            "variants_evaluated": len(scored_variants),
+            "footprints_tested": len(floor_stacks),
+        },
+    )
+
+
 def export_full_house_svg(result: FullHouseResult, output_path: str | Path, scale: int = 85) -> None:
     """Render the complete house with solved rooms, doors, windows, fixtures, and utility runs."""
     fp = result.floorplan
@@ -263,7 +283,6 @@ def export_full_house_svg(result: FullHouseResult, output_path: str | Path, scal
         f'Score CP-SAT : {fp.objective_score} | Dispersion eau : {fp.wet_cluster_span_m:.2f}m | Nord ↑ / Sud ↓</text>',
     ]
 
-    # 1. Rooms background & labels
     for sr in fp.rooms:
         b = sr.rect
         lines.append(
@@ -280,7 +299,6 @@ def export_full_house_svg(result: FullHouseResult, output_path: str | Path, scal
             f'text-anchor="middle" fill="#334155">{sr.area_m2:.1f} m²</text>'
         )
 
-    # 2. Interior fixtures & utility points translated into global coordinates
     for sr in fp.rooms:
         detail = result.detailed_rooms.get(sr.spec.id)
         if not detail:
@@ -302,12 +320,11 @@ def export_full_house_svg(result: FullHouseResult, output_path: str | Path, scal
                 )
 
         for u in detail.room.utilities:
-            color = "#2563eb" if u.kind == "water_riser" else "#dc2626"
+            color = "#2563eb" if u.kind in ("water_riser", "drain_stack") else "#dc2626"
             lines.append(f'<circle cx="{px(ox + u.x)}" cy="{px(oy + u.y)}" r="5" fill="{color}"/>')
 
-        # 3. Doors & windows on room walls
         for op in detail.room.openings:
-            stroke = "#f59e0b" if op.kind == "door" else "#0284c7"
+            stroke = "#f59e0b" if op.is_door_like else "#0284c7"
             if op.wall in ("north", "south"):
                 wy = oy if op.wall == "north" else oy + detail.room.height
                 lines.append(
@@ -323,7 +340,6 @@ def export_full_house_svg(result: FullHouseResult, output_path: str | Path, scal
                     f'stroke="{stroke}" stroke-width="4.5"/>'
                 )
 
-    # 4. Outer structural perimeter
     lines.append(
         f'<rect x="{px(0)}" y="{px(0)}" width="{fp.width_m * scale}" height="{fp.height_m * scale}" '
         f'fill="none" stroke="#0f172a" stroke-width="5"/>'
