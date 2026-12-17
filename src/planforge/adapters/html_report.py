@@ -368,6 +368,15 @@ function rotateIso() {{
   renderSelected();
 }}
 
+function shadeHex(hex, factor) {{
+  const clean = (hex || "#60a5fa").replace("#", "");
+  if (clean.length !== 6) return "#60a5fa";
+  const r = Math.min(255, Math.max(0, Math.round(parseInt(clean.slice(0, 2), 16) * factor)));
+  const g = Math.min(255, Math.max(0, Math.round(parseInt(clean.slice(2, 4), 16) * factor)));
+  const b = Math.min(255, Math.max(0, Math.round(parseInt(clean.slice(4, 6), 16) * factor)));
+  return `#${{r.toString(16).padStart(2, "0")}}${{g.toString(16).padStart(2, "0")}}${{b.toString(16).padStart(2, "0")}}`;
+}}
+
 function renderIso3D(v) {{
   if (!v.rooms || !v.rooms.length) return "<p>Aucune géométrie.</p>";
   let maxX = 1, maxY = 1;
@@ -381,42 +390,158 @@ function renderIso3D(v) {{
     if (isoAngleIdx === 3) return [maxY - y, x];
     return [x, y];
   }};
-  const isoX = (x, y) => 380 + (x - y) * 26;
-  const isoY = (x, y, z) => 220 + (x + y) * 14 - z * 28;
-  const boxFaces = [];
-  const addPrism = (x1, y1, x2, y2, z1, z2, fillTop, fillLeft, fillRight, stroke, label) => {{
+  const isoX = (x, y) => (x - y) * 26;
+  const isoY = (x, y, z) => (x + y) * 14 - z * 28;
+  let minPx = Infinity, maxPx = -Infinity, minPy = Infinity, maxPy = -Infinity;
+  const track = (px, py) => {{
+    if (px < minPx) minPx = px;
+    if (px > maxPx) maxPx = px;
+    if (py < minPy) minPy = py;
+    if (py > maxPy) maxPy = py;
+  }};
+
+  const toRotBox = (x1, y1, x2, y2) => {{
     const p1 = rotPt(x1, y1), p2 = rotPt(x2, y1), p3 = rotPt(x2, y2), p4 = rotPt(x1, y2);
     const xs = [p1[0], p2[0], p3[0], p4[0]], ys = [p1[1], p2[1], p3[1], p4[1]];
-    const rx1 = Math.min(...xs), rx2 = Math.max(...xs), ry1 = Math.min(...ys), ry2 = Math.max(...ys);
-    const depth = (rx1 + rx2) * 0.5 + (ry1 + ry2) * 0.5 + z1 * 1.4;
-    const t = [[rx1, ry1], [rx2, ry1], [rx2, ry2], [rx1, ry2]];
-    const topPts = t.map(p => `${{isoX(p[0], p[1])}},${{isoY(p[0], p[1], z2)}}`).join(" ");
-    const rightPts = `${{isoX(rx2, ry1)}},${{isoY(rx2, ry1, z2)}} ${{isoX(rx2, ry2)}},${{isoY(rx2, ry2, z2)}} ${{isoX(rx2, ry2)}},${{isoY(rx2, ry2, z1)}} ${{isoX(rx2, ry1)}},${{isoY(rx2, ry1, z1)}}`;
-    const leftPts = `${{isoX(rx1, ry2)}},${{isoY(rx1, ry2, z2)}} ${{isoX(rx2, ry2)}},${{isoY(rx2, ry2, z2)}} ${{isoX(rx2, ry2)}},${{isoY(rx2, ry2, z1)}} ${{isoX(rx1, ry2)}},${{isoY(rx1, ry2, z1)}}`;
-    let svg = `<polygon points="${{leftPts}}" fill="${{fillLeft}}" stroke="${{stroke}}" stroke-width="0.9"/>`;
-    svg += `<polygon points="${{rightPts}}" fill="${{fillRight}}" stroke="${{stroke}}" stroke-width="0.9"/>`;
-    svg += `<polygon points="${{topPts}}" fill="${{fillTop}}" fill-opacity="0.92" stroke="${{stroke}}" stroke-width="1"/>`;
-    if (label) {{
-      const lx = isoX((rx1 + rx2) * 0.5, (ry1 + ry2) * 0.5), ly = isoY((rx1 + rx2) * 0.5, (ry1 + ry2) * 0.5, z2);
-      svg += `<text x="${{lx}}" y="${{ly}}" font-size="8.5" font-weight="bold" text-anchor="middle" fill="#0f172a">${{label}}</text>`;
-    }}
-    boxFaces.push({{ depth, svg }});
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   }};
-  v.rooms.forEach(r => {{
-    const zBase = r.floor_index * 2.7;
-    const [x1, y1, x2, y2] = r.bounds_m;
-    addPrism(x1, y1, x2, y2, zBase, zBase + 0.16, "#e2e8f0", "#cbd5e1", "#94a3b8", "#475569", null);
-    addPrism(x1, y1, x2, y2, zBase + 0.16, zBase + 1.05, "#f8fafc", "#e2e8f0", "#cbd5e1", "#64748b", r.label);
-    (r.fixtures || []).forEach(f => {{
-      const [fx1, fy1, fx2, fy2] = f.body_m;
-      addPrism(x1 + fx1, y1 + fy1, x1 + fx2, y1 + fy2, zBase + 0.16, zBase + 0.85, "#93c5fd", "#60a5fa", "#3b82f6", "#1d4ed8", null);
+
+  const buildPrismSvg = (rx1, ry1, rx2, ry2, z1, z2, fillTop, fillLeft, fillRight, stroke, opTop, opSide, title) => {{
+    const corners = [[rx1, ry1], [rx2, ry1], [rx2, ry2], [rx1, ry2]];
+    const topPts = corners.map(p => {{
+      const px = isoX(p[0], p[1]), py = isoY(p[0], p[1], z2);
+      track(px, py);
+      return `${{px.toFixed(1)}},${{py.toFixed(1)}}`;
+    }}).join(" ");
+    const sideBase = [
+      [rx1, ry2, z2], [rx2, ry2, z2], [rx2, ry2, z1], [rx1, ry2, z1],
+      [rx2, ry1, z2], [rx2, ry2, z2], [rx2, ry2, z1], [rx2, ry1, z1],
+    ];
+    sideBase.forEach(([sx, sy, sz]) => track(isoX(sx, sy), isoY(sx, sy, sz)));
+    const leftPts = `${{isoX(rx1, ry2).toFixed(1)}},${{isoY(rx1, ry2, z2).toFixed(1)}} ${{isoX(rx2, ry2).toFixed(1)}},${{isoY(rx2, ry2, z2).toFixed(1)}} ${{isoX(rx2, ry2).toFixed(1)}},${{isoY(rx2, ry2, z1).toFixed(1)}} ${{isoX(rx1, ry2).toFixed(1)}},${{isoY(rx1, ry2, z1).toFixed(1)}}`;
+    const rightPts = `${{isoX(rx2, ry1).toFixed(1)}},${{isoY(rx2, ry1, z2).toFixed(1)}} ${{isoX(rx2, ry2).toFixed(1)}},${{isoY(rx2, ry2, z2).toFixed(1)}} ${{isoX(rx2, ry2).toFixed(1)}},${{isoY(rx2, ry2, z1).toFixed(1)}} ${{isoX(rx2, ry1).toFixed(1)}},${{isoY(rx2, ry1, z1).toFixed(1)}}`;
+    const tTag = title ? `<title>${{title}}</title>` : "";
+    return `<g>${{tTag}}<polygon points="${{leftPts}}" fill="${{fillLeft}}" fill-opacity="${{opSide}}" stroke="${{stroke}}" stroke-width="0.7"/><polygon points="${{rightPts}}" fill="${{fillRight}}" fill-opacity="${{opSide}}" stroke="${{stroke}}" stroke-width="0.7"/><polygon points="${{topPts}}" fill="${{fillTop}}" fill-opacity="${{opTop}}" stroke="${{stroke}}" stroke-width="0.8"/></g>`;
+  }};
+
+  const floors = [...new Set(v.rooms.map(r => r.floor_index))].sort((a, b) => a - b);
+  const parts = [];
+
+  floors.forEach(fl => {{
+    const flRooms = v.rooms.filter(r => r.floor_index === fl);
+    const zBase = fl * 2.85;
+    const zSlabTop = zBase + 0.14;
+    const backWallH = 1.45;
+    const frontWallH = 0.28;
+
+    // Pass 1: Floor slabs
+    const slabItems = flRooms.map(r => {{
+      const [rx1, ry1, rx2, ry2] = toRotBox(...r.bounds_m);
+      return {{
+        depth: (rx1 + rx2) * 0.5 + (ry1 + ry2) * 0.5,
+        svg: buildPrismSvg(rx1, ry1, rx2, ry2, zBase, zSlabTop, r.color || "#f1f5f9", "#cbd5e1", "#94a3b8", "#64748b", 0.96, 0.95, `${{r.label}} (${{r.area_m2}} m²)`),
+      }};
+    }});
+    slabItems.sort((a, b) => a.depth - b.depth);
+    slabItems.forEach(it => parts.push(it.svg));
+
+    // Separate walls & openings into back vs front edges for cutaway view
+    const backItems = [];
+    const frontItems = [];
+    const wt = 0.08;
+    flRooms.forEach(r => {{
+      const [x1, y1, x2, y2] = r.bounds_m;
+      const [rrx1, rry1, rrx2, rry2] = toRotBox(x1, y1, x2, y2);
+      const wallDefs = [
+        [x1, y1, x2, y1 + wt],
+        [x1, y2 - wt, x2, y2],
+        [x1, y1, x1 + wt, y2],
+        [x2 - wt, y1, x2, y2],
+      ];
+      wallDefs.forEach(([wx1, wy1, wx2, wy2]) => {{
+        const [bx1, by1, bx2, by2] = toRotBox(wx1, wy1, wx2, wy2);
+        const mx = (bx1 + bx2) * 0.5, my = (by1 + by2) * 0.5;
+        const isBack = (Math.abs(mx - rrx1) < 0.14) || (Math.abs(my - rry1) < 0.14);
+        const hW = isBack ? backWallH : frontWallH;
+        const op = isBack ? 0.92 : 0.42;
+        const target = isBack ? backItems : frontItems;
+        target.push({{
+          depth: mx + my,
+          svg: buildPrismSvg(bx1, by1, bx2, by2, zSlabTop, zSlabTop + hW, "#f8fafc", "#e2e8f0", "#cbd5e1", "#64748b", op, op, null),
+        }});
+      }});
+
+      (r.openings || []).forEach(o => {{
+        if (o.kind === "archway") return;
+        const t = 0.10;
+        let ox1, oy1, ox2, oy2;
+        if (o.wall === "north") {{ ox1 = x1 + o.offset; oy1 = y1; ox2 = ox1 + o.width; oy2 = y1 + t; }}
+        else if (o.wall === "south") {{ ox1 = x1 + o.offset; oy1 = y2 - t; ox2 = ox1 + o.width; oy2 = y2; }}
+        else if (o.wall === "west") {{ ox1 = x1; oy1 = y1 + o.offset; ox2 = x1 + t; oy2 = oy1 + o.width; }}
+        else {{ ox1 = x2 - t; oy1 = y1 + o.offset; ox2 = x2; oy2 = oy1 + o.width; }}
+        const [bx1, by1, bx2, by2] = toRotBox(ox1, oy1, ox2, oy2);
+        const mx = (bx1 + bx2) * 0.5, my = (by1 + by2) * 0.5;
+        const isBack = (Math.abs(mx - rrx1) < 0.16) || (Math.abs(my - rry1) < 0.16);
+        const isWin = o.kind === "window" || o.kind === "bay_window";
+        const z0 = zSlabTop + (isWin ? Math.min(isBack ? 0.55 : 0.05, o.sill_m || 0.4) : 0.0);
+        const z1 = zSlabTop + (isBack ? Math.min(backWallH, (o.sill_m || 0) + (o.height_m || 1.2)) : frontWallH + 0.02);
+        const col = isWin ? "#38bdf8" : "#f59e0b";
+        const target = isBack ? backItems : frontItems;
+        target.push({{
+          depth: mx + my + 0.05,
+          svg: buildPrismSvg(bx1, by1, bx2, by2, z0, Math.max(z0 + 0.15, z1), col, shadeHex(col, 0.88), shadeHex(col, 0.76), "#0f172a", 0.85, 0.85, o.kind),
+        }});
+      }});
+    }});
+
+    // Pass 2: Back walls & back openings
+    backItems.sort((a, b) => a.depth - b.depth);
+    backItems.forEach(it => parts.push(it.svg));
+
+    // Pass 3: ALL fixtures across ALL rooms on floor (real catalog color & height!)
+    const fixItems = [];
+    flRooms.forEach(r => {{
+      const [rx1, ry1] = r.bounds_m;
+      (r.fixtures || []).forEach(f => {{
+        const [fx1, fy1, fx2, fy2] = f.body_m;
+        const [bx1, by1, bx2, by2] = toRotBox(rx1 + fx1, ry1 + fy1, rx1 + fx2, ry1 + fy2);
+        const fz0 = zSlabTop + Math.min(1.1, f.z_m || 0.0);
+        const fH = Math.min(1.65, Math.max(0.28, f.height_m || 0.75));
+        const baseCol = f.color || "#60a5fa";
+        const depth = (bx1 + bx2) * 0.5 + (by1 + by2) * 0.5 + (fz0 - zSlabTop) * 0.35;
+        fixItems.push({{
+          depth,
+          svg: buildPrismSvg(bx1, by1, bx2, by2, fz0, fz0 + fH, shadeHex(baseCol, 1.06), baseCol, shadeHex(baseCol, 0.84), "#1e293b", 0.98, 0.98, `${{f.label}} (${{r.label}})`),
+        }});
+      }});
+    }});
+    fixItems.sort((a, b) => a.depth - b.depth);
+    fixItems.forEach(it => parts.push(it.svg));
+
+    // Pass 4: Low cutaway front walls & floating room labels
+    frontItems.sort((a, b) => a.depth - b.depth);
+    frontItems.forEach(it => parts.push(it.svg));
+
+    flRooms.forEach(r => {{
+      const [rx1, ry1, rx2, ry2] = toRotBox(...r.bounds_m);
+      const lx = isoX((rx1 + rx2) * 0.5, (ry1 + ry2) * 0.5);
+      const ly = isoY((rx1 + rx2) * 0.5, (ry1 + ry2) * 0.5, zSlabTop + backWallH + 0.12);
+      track(lx - 42, ly - 10);
+      track(lx + 42, ly + 10);
+      const tw = Math.max(46, Math.min(110, r.label.length * 5.8 + 12));
+      parts.push(`<g pointer-events="none"><rect x="${{(lx - tw * 0.5).toFixed(1)}}" y="${{(ly - 10).toFixed(1)}}" width="${{tw.toFixed(1)}}" height="14" rx="3" fill="#ffffff" fill-opacity="0.82" stroke="#cbd5e1" stroke-width="0.6"/><text x="${{lx.toFixed(1)}}" y="${{ly.toFixed(1)}}" font-size="8.5" font-weight="bold" text-anchor="middle" fill="#0f172a">${{r.label}}</text></g>`);
     }});
   }});
-  boxFaces.sort((a, b) => a.depth - b.depth);
+
+  if (!isFinite(minPx)) return "<p>Aucune géométrie.</p>";
+  const padX = 28, padTop = 36, padBot = 24;
+  const vx = minPx - padX, vy = minPy - padTop;
+  const vw = Math.max(300, (maxPx - minPx) + padX * 2);
+  const vh = Math.max(240, (maxPy - minPy) + padTop + padBot);
   const dirs = ["Vue Sud-Est (0°)", "Vue Sud-Ouest (90°)", "Vue Nord-Ouest (180°)", "Vue Nord-Est (270°)"];
-  return `<svg width="780" height="540" viewBox="0 0 780 540" style="background:#f8fafc;border-radius:8px;">
-    <text x="16" y="22" font-size="12" font-weight="bold" fill="#0f172a">Maquette 3D Axonométrique — ${{v.variant_id}} (${{dirs[isoAngleIdx]}})</text>
-    ${{boxFaces.map(f => f.svg).join("")}}
+  return `<svg width="100%" style="max-width:860px;max-height:580px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;" viewBox="${{vx.toFixed(1)}} ${{vy.toFixed(1)}} ${{vw.toFixed(1)}} ${{vh.toFixed(1)}}">
+    <text x="${{(vx + 12).toFixed(1)}}" y="${{(vy + 20).toFixed(1)}}" font-size="11.5" font-weight="bold" fill="#0f172a">Maquette 3D Axonométrique (coupe) — ${{v.variant_id}} (${{dirs[isoAngleIdx]}})</text>
+    ${{parts.join("")}}
   </svg>`;
 }}
 

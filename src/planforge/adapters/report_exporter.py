@@ -16,6 +16,7 @@ def report_to_dict(report: ExplorationReport) -> dict[str, Any]:
         for fp in sh.house.floors:
             for sr in fp.rooms:
                 rid = sr.spec.id if sr.spec.id in sh.rooms_by_id else f"{sr.spec.id}_f{fp.floor_index}"
+                rm = sh.rooms_by_id.get(rid)
                 layouts = sh.room_layouts.get(rid, [])
                 sel = sh.selected_layout_idx.get(rid, 0)
                 active_sl = layouts[sel] if layouts and 0 <= sel < len(layouts) else None
@@ -23,6 +24,7 @@ def report_to_dict(report: ExplorationReport) -> dict[str, Any]:
                     {
                         "id": rid,
                         "label": sr.spec.label,
+                        "color": sr.spec.color,
                         "floor_index": fp.floor_index,
                         "area_m2": sr.area_m2,
                         "bounds_m": [sr.rect.x1, sr.rect.y1, sr.rect.x2, sr.rect.y2],
@@ -30,12 +32,26 @@ def report_to_dict(report: ExplorationReport) -> dict[str, Any]:
                         "best_interior_score": active_sl.total_score if active_sl else None,
                         "min_passage_m": active_sl.min_passage_m if active_sl else None,
                         "pmr_circle": active_sl.pmr_circle_center if active_sl else None,
+                        "openings": [
+                            {
+                                "kind": op.kind,
+                                "wall": op.wall,
+                                "offset": op.offset,
+                                "width": op.width,
+                                "sill_m": op.sill_height,
+                                "height_m": op.height if op.height is not None else (2.15 if op.kind != "window" else 1.25),
+                            }
+                            for op in (rm.openings if rm else [])
+                        ],
                         "fixtures": [
                             {
                                 "id": p.spec.id,
                                 "label": p.spec.label,
                                 "wall": p.wall,
                                 "rotation_deg": p.rotation_deg,
+                                "color": p.spec.color,
+                                "height_m": p.spec.height,
+                                "z_m": p.spec.elevation_z,
                                 "body_m": [p.body.x1, p.body.y1, p.body.x2, p.body.y2],
                             }
                             for p in (active_sl.placements if active_sl else [])
