@@ -138,7 +138,9 @@ def audit_house_structure(
     long_span_count = 0
 
     for fp in house.floors:
-        seen_composite: set[str] = set()
+        seen_composite: set[str] = {
+            sid for ids in fp.composite_groups.values() for sid in ids[1:]
+        }
         for sr in fp.rooms:
             # Skip repeated span warnings for sub-segments of a narrow corridor
             if sr.spec.category == "circulation" and sr.spec.id in seen_composite:
@@ -185,22 +187,25 @@ def audit_house_structure(
                 if room is None:
                     continue
                 for op in room.openings:
-                    if op.kind != "archway" or op.width < 2.8 or not op.connected_to:
+                    target_id = op.target_room_id
+                    if op.kind != "archway" or op.width < 2.8 or not target_id:
                         continue
-                    pair = tuple(sorted((sr.spec.id, op.connected_to)))
-                    if (pair[0], pair[1]) in checked_pairs:
+                    pair: tuple[str, str] = (
+                        (sr.spec.id, target_id) if sr.spec.id <= target_id else (target_id, sr.spec.id)
+                    )
+                    if pair in checked_pairs:
                         continue
-                    checked_pairs.add((pair[0], pair[1]))
+                    checked_pairs.add(pair)
                     w_m = round(op.width, 2)
                     profile, m_ed, cost = _select_beam_profile(w_m, "open_concept_lintel")
                     if op.wall in ("north", "south"):
                         wy = sr.rect.y1 if op.wall == "north" else sr.rect.y2
-                        x1 = round(sr.rect.x1 + max(0.0, op.offset - w_m / 2.0), 2)
+                        x1 = round(sr.rect.x1 + max(0.0, op.offset), 2)
                         x2 = round(min(sr.rect.x2, x1 + w_m), 2)
                         y1 = y2 = round(wy, 2)
                     else:
                         wx = sr.rect.x1 if op.wall == "west" else sr.rect.x2
-                        y1 = round(sr.rect.y1 + max(0.0, op.offset - w_m / 2.0), 2)
+                        y1 = round(sr.rect.y1 + max(0.0, op.offset), 2)
                         y2 = round(min(sr.rect.y2, y1 + w_m), 2)
                         x1 = x2 = round(wx, 2)
                     beams.append(

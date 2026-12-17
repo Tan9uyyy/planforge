@@ -11,7 +11,7 @@ from planforge.adapters.html_report import export_interactive_html
 from planforge.adapters.report_exporter import report_to_dict
 from planforge.adapters.svg_renderer import render_floor_svg_string
 from planforge.core.geometry import Rect
-from planforge.core.models import FloorSpec, FootprintSpec, HouseProjectSpec, Room, SiteSpec
+from planforge.core.models import FloorSpec, FootprintSpec, HouseProjectSpec, Opening, Room, SiteSpec
 from planforge.rules.structure import audit_house_structure
 from planforge.rules.thermal_re2020 import audit_house_thermal_re2020
 from planforge.solver.floorplan_cpsat import AdjacencyRule, RoomSpec, SolvedFloorplan, SolvedRoom
@@ -54,6 +54,30 @@ class TestStructureAndThermalRE2020(unittest.TestCase):
         self.assertLess(audit.vertical_wall_alignment_ratio, 0.5)
         self.assertGreater(audit.structural_surcharge_eur, 3000.0)
         self.assertTrue(any("HEA" in b.profile for b in audit.beams))
+
+        # Verify archway lintel sizing with real Opening.target_room_id
+        rooms_arch = {
+            "sejour": Room(
+                "Séjour",
+                7.0,
+                6.2,
+                openings=[Opening("archway", "east", 0.5, 3.2, target_room_id="cuisine")],
+                room_type="living",
+                id="sejour",
+            ),
+            "cuisine": Room(
+                "Cuisine",
+                3.0,
+                6.2,
+                openings=[Opening("archway", "west", 0.5, 3.2, target_room_id="sejour")],
+                room_type="kitchen",
+                id="cuisine",
+            ),
+        }
+        audit_arch = audit_house_structure(house, rooms_by_id=rooms_arch)
+        lintels = [b for b in audit_arch.beams if b.kind == "open_concept_lintel"]
+        self.assertEqual(len(lintels), 1)
+        self.assertEqual((lintels[0].x1, lintels[0].y1, lintels[0].x2, lintels[0].y2), (7.0, 0.5, 7.0, 3.7))
 
     def test_re2020_thermal_climate_zones_and_monthly_balance(self) -> None:
         s1 = RoomSpec("sejour", "Séjour", "living", 30.0, 40.0, 4.5, 7.0, True, True)
