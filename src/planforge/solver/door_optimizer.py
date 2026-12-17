@@ -79,12 +79,15 @@ def optimize_doors_with_furniture(
             if not fixs_a and not fixs_b:
                 continue
 
-            cur_a_ok = updated_layouts[uid_a][0].circulation_ok if updated_layouts.get(uid_a) else True
-            cur_b_ok = updated_layouts[uid_b][0].circulation_ok if updated_layouts.get(uid_b) else True
-            cur_score_a = updated_layouts[uid_a][0].total_score if updated_layouts.get(uid_a) else 80.0
-            cur_score_b = updated_layouts[uid_b][0].total_score if updated_layouts.get(uid_b) else 80.0
-            # Fast-skip already optimal & unobstructed room pairs to keep pipeline snappy
-            if cur_a_ok and cur_b_ok and cur_score_a >= 88.0 and cur_score_b >= 88.0:
+            has_a = bool(updated_layouts.get(uid_a))
+            has_b = bool(updated_layouts.get(uid_b))
+            cur_a_ok = updated_layouts[uid_a][0].circulation_ok if (has_a or not fixs_a) else False
+            cur_b_ok = updated_layouts[uid_b][0].circulation_ok if (has_b or not fixs_b) else False
+            cur_score_a = updated_layouts[uid_a][0].total_score if has_a else (80.0 if not fixs_a else 0.0)
+            cur_score_b = updated_layouts[uid_b][0].total_score if has_b else (80.0 if not fixs_b else 0.0)
+            # Fast-skip already well-performing & unobstructed room pairs to keep exploration snappy
+            skip_thresh = 78.0 if mode == "fast" else 86.0
+            if cur_a_ok and cur_b_ok and cur_score_a >= skip_thresh and cur_score_b >= skip_thresh:
                 continue
 
             best_combined = cur_score_a + cur_score_b
@@ -96,7 +99,8 @@ def optimize_doors_with_furniture(
             mid_rel = round((shared_len - door_w) / 2.0, 3)
 
             candidate_rel_offsets = []
-            for rel in (margin_min, mid_rel, max_rel):
+            raw_rels = (margin_min, max_rel) if (mode == "fast" and cur_a_ok and cur_b_ok) else (margin_min, mid_rel, max_rel)
+            for rel in raw_rels:
                 if all(abs(rel - prev) > 0.35 for prev in candidate_rel_offsets):
                     candidate_rel_offsets.append(rel)
 

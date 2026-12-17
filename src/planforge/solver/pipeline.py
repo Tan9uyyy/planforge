@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+import time
+from typing import Any, Callable
 
 from ..catalog.profiles import WeightProfile, get_profile
 from ..catalog.room_templates import get_room_fixtures
@@ -153,8 +154,10 @@ def run_house_exploration(
     mode: SolverMode = "balanced",
     room_top_k: int = 3,
     optimize_doors: bool = True,
+    progress_cb: Callable[[str], None] | None = None,
 ) -> ExplorationReport:
     """Full combinatorial house exploration across footprints, layouts, and all rooms."""
+    log = progress_cb or (lambda _msg: None)
     overrides = dict(project.profile_overrides)
     if project.target_budget_eur is not None and "target_budget_eur" not in overrides:
         overrides["target_budget_eur"] = project.target_budget_eur
@@ -185,20 +188,26 @@ def run_house_exploration(
     scored_variants: list[ScoredHouse] = []
     variant_counter = 0
 
+    macro_timeout = 6.0 if mode == "fast" else (10.0 if mode == "balanced" else 16.0)
     for fp_tag, stack in floor_stacks:
+        fp_label = _footprint_label(stack[0].footprint, len(stack))
+        log(f"[1/4] Enveloppe '{fp_label}' : recherche topologique CP-SAT (mode={mode})...")
+        t_macro = time.monotonic()
         solved_houses = solve_multi_story_house(
             floors=stack,
             grid_step_m=project.grid_step_m,
             max_variants=max_variants_per_footprint,
-            max_time_seconds=10.0,
+            max_time_seconds=macro_timeout,
             north_angle_deg=project.site.north_angle_deg,
         )
-        fp_label = _footprint_label(stack[0].footprint, len(stack))
+        log(f"      -> {len(solved_houses)} variante(s) trouvée(s) en {time.monotonic() - t_macro:.1f}s")
 
-        for sh_raw in solved_houses:
+        for local_idx, sh_raw in enumerate(solved_houses, start=1):
             variant_counter += 1
             vid = f"var_{variant_counter}_{fp_tag}"
             sh_raw.variant_id = vid
+            log(f"[2/4] Variante {vid} ({local_idx}/{len(solved_houses)}) : agencement intérieur des pièces...")
+            t_var = time.monotonic()
 
             rooms_by_id: dict[str, Room] = {}
             room_layouts: dict[str, list[ScoredLayout]] = {}
@@ -263,6 +272,9 @@ def run_house_exploration(
                 site=project.site,
             )
             scored_variants.append(scored_house)
+            log(f"      -> {vid} évaluée ({scored_house.total_score}/100) en {time.monotonic() - t_var:.1f}s")
+
+    log("[3/4] Calcul du front de Pareto et analyse de sensibilité (42 critères)...")
 
     if scored_variants:
         pareto_ids = compute_pareto_front(

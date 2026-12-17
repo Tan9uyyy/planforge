@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import time
 from typing import Any, Literal
 
 from ortools.sat.python import cp_model
@@ -635,9 +636,13 @@ def solve_floorplan_cpsat(
     seen_rects_sigs: set[tuple[tuple[str, float, float, float, float], ...]] = set()
     solver = cp_model.CpSolver()
     per_solve_time = max(1.0, max_time_seconds / max(1, min(max_variants, 4)))
+    deadline = time.monotonic() + max_time_seconds
 
     for v_idx in range(max_variants * 2):
         if len(plans) >= max_variants:
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.15:
             break
 
         w_s, w_w, w_dn, w_t = emphasis_modes[v_idx % len(emphasis_modes)]
@@ -650,7 +655,7 @@ def solve_floorplan_cpsat(
             + 2 * cp_model.LinearExpr.sum(fvars.preferred_adj_terms)
         )
         model.maximize(obj_expr)
-        solver.parameters.max_time_in_seconds = per_solve_time
+        solver.parameters.max_time_in_seconds = min(per_solve_time, remaining)
         status = solver.solve(model)
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             break

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import time
 
 from ortools.sat.python import cp_model
 
@@ -131,9 +132,13 @@ def _solve_joint_multi_story(
     seen_sigs: set[tuple[tuple[int, tuple[tuple[str, float, float, float, float], ...]], ...]] = set()
     solver = cp_model.CpSolver()
     per_solve_time = max(1.5, max_time_seconds / max(1, min(max_variants, 3)))
+    deadline = time.monotonic() + max_time_seconds
 
     for v_idx in range(max_variants * 2):
         if len(houses) >= max_variants:
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.15:
             break
 
         w_s, w_w, w_dn, w_t = emphasis_modes[v_idx % len(emphasis_modes)]
@@ -150,7 +155,7 @@ def _solve_joint_multi_story(
                 ]
             )
         model.maximize(cp_model.LinearExpr.sum(obj_parts))
-        solver.parameters.max_time_in_seconds = per_solve_time
+        solver.parameters.max_time_in_seconds = min(per_solve_time, remaining)
         status = solver.solve(model)
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             break

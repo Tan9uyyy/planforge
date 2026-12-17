@@ -203,9 +203,10 @@ def cmd_catalog(room_type: str, profiles: bool) -> None:
 @click.option("--profile", default=None, help="Profil d'intention (remplace celui du JSON).")
 @click.option("--variants", default=4, show_default=True, help="Nombre de variantes topologiques par enveloppe.")
 @click.option("--mode", type=click.Choice(["fast", "balanced", "exhaustive"]), default="balanced", show_default=True)
+@click.option("--no-door-opt", is_flag=True, default=False, help="Désactive la boucle d'ajustement fin des portes.")
 @click.option("--output", default=None, help="Dossier de sortie (par défaut out/<nom_projet>/).")
-def cmd_solve(project_json: str, profile: str | None, variants: int, mode: SolverMode, output: str | None) -> None:
-    """Explore les combinaisons d'un projet complet et génère HTML, SVG, DXF, JSON, CSV et Markdown."""
+def cmd_solve(project_json: str, profile: str | None, variants: int, mode: SolverMode, no_door_opt: bool, output: str | None) -> None:
+    """Explore les combinaisons d'un projet complet et génère HTML, SVG, DXF, IFC4, JSON, CSV et Markdown."""
     spec = load_project_json(project_json)
     prof = get_profile(profile) if profile else None
     report = run_house_exploration(
@@ -213,6 +214,8 @@ def cmd_solve(project_json: str, profile: str | None, variants: int, mode: Solve
         profile=prof,
         max_variants_per_footprint=variants,
         mode=mode,
+        optimize_doors=not no_door_opt,
+        progress_cb=lambda msg: click.echo(msg),
     )
     out_dir = Path(output) if output else get_output_dir(Path(project_json).stem)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -227,6 +230,7 @@ def cmd_solve(project_json: str, profile: str | None, variants: int, mode: Solve
         click.echo("Aucune configuration faisable trouvée. Assouplissez les surfaces ou adjacences.", err=True)
         raise SystemExit(1)
 
+    click.echo(f"[4/4] Export HTML, SVG, DXF, IFC4 et rapports vers {out_dir}...")
     export_interactive_html(report, out_dir / "dashboard.html")
     export_report_json(report, out_dir / "report.json")
     export_comparison_csv(report, out_dir / "compare.csv")

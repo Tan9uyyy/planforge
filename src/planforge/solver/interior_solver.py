@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import math
+import time
 from typing import Callable, Literal
 
 from ortools.sat.python import cp_model
@@ -392,6 +393,7 @@ def generate_fixture_candidates(
     room: Room,
     spec: FixtureSpec,
     step_m: float = 0.20,
+    max_candidates: int = 0,
 ) -> list[PlacedFixture]:
     """Generate all valid single-fixture placements in a room according to placement_mode."""
     options: list[PlacedFixture] = []
@@ -420,7 +422,14 @@ def generate_fixture_candidates(
                 options.append(p)
 
     elif spec.placement_mode in ("freestanding", "island"):
-        free_step = max(step_m, 0.35)
+        if max_candidates > 0:
+            eff_w = max(0.5, room.width - min(spec.width, spec.depth))
+            eff_h = max(0.5, room.height - min(spec.width, spec.depth))
+            n_rots = max(1, len(spec.allowed_rotations))
+            auto_step = math.sqrt((eff_w * eff_h * n_rots) / max(8, max_candidates))
+            free_step = max(step_m, 0.35, round(auto_step, 2))
+        else:
+            free_step = max(step_m, 0.35)
         for rot in spec.allowed_rotations:
             bw, bh = (spec.width, spec.depth) if rot in (0, 180) else (spec.depth, spec.width)
             y = 0.20 if spec.placement_mode == "island" else 0.0
@@ -439,6 +448,11 @@ def generate_fixture_candidates(
         p = make_freestanding_placement(room, spec, cx, cy, 0)
         if p is not None:
             options.append(p)
+
+    if max_candidates > 0 and len(options) > max_candidates:
+        step_idx = [round(k * (len(options) - 1) / (max_candidates - 1)) for k in range(max_candidates)]
+        dedup_idx = list(dict.fromkeys(step_idx))
+        options = [options[k] for k in dedup_idx]
 
     return options
 
@@ -479,6 +493,7 @@ def solve_room_layouts_cpsat(
     step_m: float = 0.15,
     max_solutions: int = 8,
     max_time_seconds: float = 3.0,
+    max_candidates_per_fixture: int = 48,
 ) -> list[list[PlacedFixture]]:
     """Use OR-Tools CP-SAT over discrete valid placements to find diverse top room layouts."""
     mandatory = [f for f in fixtures if not f.optional]
@@ -488,7 +503,12 @@ def solve_room_layouts_cpsat(
     cands_per_fix: list[list[PlacedFixture]] = []
     included_specs: list[FixtureSpec] = []
     for spec in active_list:
-        cands = generate_fixture_candidates(room, spec, step_m=step_m)
+        cands = generate_fixture_candidates(
+            room,
+            spec,
+            step_m=step_m,
+            max_candidates=max_candidates_per_fixture,
+        )
         if not cands:
             if spec.optional:
                 continue
@@ -628,11 +648,18 @@ def solve_room_layouts_cpsat(
     solutions: list[list[PlacedFixture]] = []
     seen_topologies: set[tuple[tuple[str, str, int, int], ...]] = set()
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = max_time_seconds
+    total_choice_vars = sum(len(c) for c in cands_per_fix)
+    if total_choice_vars <= 400:
+        solver.parameters.num_search_workers = 1
+    deadline = time.monotonic() + max_time_seconds
 
     for _ in range(max_solutions * 3):
         if len(solutions) >= max_solutions:
             break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.05:
+            break
+        solver.parameters.max_time_in_seconds = remaining
         status = solver.solve(model)
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             break
@@ -1020,17 +1047,38 @@ def optimize_room(
         ]
 
     if mode == "fast":
-        seeds = solve_room_layouts_cpsat(room, fixtures, step_m=max(step_m, 0.20), max_solutions=4, max_time_seconds=1.5)
+        seeds = solve_room_layouts_cpsat(
+            room,
+            fixtures,
+            step_m=max(step_m, 0.20),
+            max_solutions=4,
+            max_time_seconds=1.0,
+            max_candidates_per_fixture=32,
+        )
         if not seeds:
             seeds = explore_room_combinations(room, fixtures, step_m=max(step_m, 0.30), max_layouts=80)
         candidates = optimize_spacing_combinations(room, seeds[:3], fine_step_m=0.10, max_variants_per_seed=5)
     elif mode == "exhaustive":
-        cpsat_seeds = solve_room_layouts_cpsat(room, fixtures, step_m=min(step_m, 0.15), max_solutions=10, max_time_seconds=4.0)
+        cpsat_seeds = solve_room_layouts_cpsat(
+            room,
+            fixtures,
+            step_m=min(step_m, 0.15),
+            max_solutions=10,
+            max_time_seconds=3.5,
+            max_candidates_per_fixture=72,
+        )
         mrv_seeds = explore_room_combinations(room, fixtures, step_m=step_m, max_layouts=500)
         merged_seeds = cpsat_seeds + mrv_seeds[:15]
         candidates = optimize_spacing_combinations(room, merged_seeds, fine_step_m=0.05, max_variants_per_seed=12)
     else:  # balanced
-        cpsat_seeds = solve_room_layouts_cpsat(room, fixtures, step_m=step_m, max_solutions=6, max_time_seconds=2.5)
+        cpsat_seeds = solve_room_layouts_cpsat(
+            room,
+            fixtures,
+            step_m=step_m,
+            max_solutions=6,
+            max_time_seconds=2.0,
+            max_candidates_per_fixture=48,
+        )
         mrv_seeds = explore_room_combinations(room, fixtures, step_m=max(step_m, 0.25), max_layouts=180)
         merged_seeds = cpsat_seeds + mrv_seeds[:8]
         candidates = optimize_spacing_combinations(room, merged_seeds, fine_step_m=0.05, max_variants_per_seed=8)
